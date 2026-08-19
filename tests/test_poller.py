@@ -1,0 +1,280 @@
+"""Step 4 of the build order: no duplicates, no misses."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from tests.conftest import make_result
+from zracing.bot.cards import Card
+from zracing.config import utcnow
+from zracing.models import Flag, RaceDetection, Status
+from zracing.poller import Poller
+from zracing.storage.memory import MemoryStore
+
+
+class FakeProvider:
+    name = "zwiftpower"
+    healthy = True
+
+    def __init__(self, detections=None, results=None):
+        self.detections = detections or []
+        self.results = results or {}
+        self.poll_calls = 0
+        self.fetch_calls: list[tuple[str, int]] = []
+        self.invalidated: list[str] = []
+
+    def poll_members(self, members):
+        self.poll_calls += 1
+        return list(self.detections)
+
+    def fetch_result(self, race_id, member):
+        self.fetch_calls.append((race_id, member.zwift_id))
+        return self.results.get((race_id, member.zwift_id))
+
+    def invalidate(self, race_id):
+        self.invalidated.append(race_id)
+
+
+class FakePublisher:
+    def __init__(self):
+        self.posted: list[Card] = []
+        self.edited: list[tuple[int, Card]] = []
+        self.alerts: list[str] = []
+
+    async def post_card(self, card):
+        self.posted.append(card)
+        return 1000 + len(self.posted)
+
+    async def edit_card(self, message_id, card):
+        self.edited.append((message_id, card))
+
+    async def alert(self, message):
+        self.alerts.append(message)
+
+
+@pytest.fixture
+def store(members, season):
+    return MemoryStore(members=members, season=season)
+
+
+def detection(race_id="4488123", zwift_id=1001, started_at=None):
+    return RaceDetection(
+        race_id=race_id,
+        zwift_id=zwift_id,
+        event_title="ZHR Morning Race",
+        started_at=started_at or utcnow() - timedelta(hours=1),
+        category="B",
+    )
+
+
+def make_poller(store, config, detections=None, results=None):
+    provider = FakeProvider(detections=detections, results=results)
+    publisher = FakePublisher()
+    return Poller(provider, store, publisher, config), provider, publisher
+
+
+async def test_a_new_race_gets_one_card(store, config, members):
+    started = utcnow() - timedelta(hours=1)
+    poller, _, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): make_result(started_at=started)},
+    )
+    report = await poller.run_cycle()
+
+    assert report.posted == 1
+    assert len(publisher.posted) == 1
+    assert store.get_result("4488123", 1001) is not None
+    assert store.get_result("4488123", 1001).discord_message_id == 1001
+
+
+async def test_the_same_race_is_never_carded_twice(store, config):
+    started = utcnow() - timedelta(hours=1)
+    poller, _, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): make_result(started_at=started)},
+    )
+    await poller.run_cycle()
+    await poller.run_cycle()
+    await poller.run_cycle()
+    assert len(publisher.posted) == 1
+
+
+async def test_old_races_are_not_backfilled_into_the_channel(store, config):
+    """Linking a member should not dump their season into the channel."""
+    ancient = utcnow() - timedelta(days=30)
+    poller, _, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=ancient)],
+        results={("4488123", 1001): make_result(started_at=ancient)},
+    )
+    report = await poller.run_cycle()
+    assert report.posted == 0
+    assert publisher.posted == []
+
+
+async def test_a_detection_with_no_row_yet_is_retried_next_cycle(store, config):
+    started = utcnow() - timedelta(minutes=30)
+    poller, provider, publisher = make_poller(
+        store, config, detections=[detection(started_at=started)], results={}
+    )
+    await poller.run_cycle()
+    assert publisher.posted == []
+
+    provider.results[("4488123", 1001)] = make_result(started_at=started)
+    await poller.run_cycle()
+    assert len(publisher.posted) == 1
+
+
+async def test_a_revision_patches_the_existing_card(store, config, members):
+    started = utcnow() - timedelta(hours=3)
+    result = make_result(started_at=started)
+    poller, provider, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): result},
+    )
+    await poller.run_cycle()
+
+    provider.results[("4488123", 1001)] = replace(result, position_cat=3)
+    report = await poller.run_cycle()
+
+    assert report.edited == 1
+    assert len(publisher.posted) == 1  # still one card
+    assert publisher.edited[0][0] == 1001
+    assert "P3" in publisher.edited[0][1].as_text()
+    assert provider.invalidated == ["4488123"]
+
+
+async def test_a_removal_becomes_a_dq_on_the_same_card(store, config):
+    started = utcnow() - timedelta(hours=3)
+    poller, provider, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): make_result(started_at=started)},
+    )
+    await poller.run_cycle()
+    provider.results.clear()
+    await poller.run_cycle()
+
+    stored = store.get_result("4488123", 1001)
+    assert stored.result.status is Status.DQ
+    assert Flag.DISQUALIFIED in stored.result.flags
+    assert len(publisher.posted) == 1
+    assert "disqualified" in publisher.edited[-1][1].footer
+
+
+async def test_final_results_stop_being_polled(store, config):
+    started = utcnow() - timedelta(hours=30)
+    poller, provider, _ = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): make_result(started_at=started)},
+    )
+    await poller.run_cycle()   # posts the card
+    await poller.run_cycle()   # re-checks it, and 30h in that check marks it final
+    assert store.get_result("4488123", 1001).result.is_final is True
+
+    before = len(provider.fetch_calls)
+    await poller.run_cycle()
+    assert len(provider.fetch_calls) == before
+
+
+async def test_two_dead_cycles_raise_the_alarm(store, config):
+    poller, provider, publisher = make_poller(store, config, detections=[])
+    provider.healthy = False
+
+    await poller.run_cycle()
+    assert publisher.alerts == []
+
+    await poller.run_cycle()
+    assert len(publisher.alerts) == 1
+    assert "ZwiftPower" in publisher.alerts[0]
+
+    await poller.run_cycle()
+    assert len(publisher.alerts) == 1  # said once, not every cycle
+
+    provider.healthy = True
+    await poller.run_cycle()
+    assert "recovered" in publisher.alerts[-1]
+
+
+async def test_a_quiet_week_is_not_an_alarm(store, config):
+    poller, _, publisher = make_poller(store, config, detections=[])
+    await poller.run_cycle()
+    await poller.run_cycle()
+    await poller.run_cycle()
+    assert publisher.alerts == []
+
+
+async def test_nothing_happens_without_linked_members(config, season):
+    poller, provider, _ = make_poller(MemoryStore(season=season), config)
+    report = await poller.run_cycle()
+    assert provider.poll_calls == 0
+    assert report.posted == 0
+
+
+async def test_detections_for_unlinked_riders_are_ignored(store, config):
+    poller, _, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(zwift_id=9999)],
+        results={("4488123", 9999): make_result(zwift_id=9999)},
+    )
+    report = await poller.run_cycle()
+    assert report.posted == 0
+    assert publisher.posted == []
+
+
+async def test_a_card_that_failed_to_post_is_retried_not_duplicated(store, config):
+    """A Discord outage must not cost the race its card, or earn it two."""
+    started = utcnow() - timedelta(hours=3)
+    poller, provider, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): make_result(started_at=started)},
+    )
+
+    async def refuse(card):
+        return None
+
+    original, publisher.post_card = publisher.post_card, refuse
+    await poller.run_cycle()
+    assert store.get_result("4488123", 1001).discord_message_id is None
+
+    publisher.post_card = original
+    await poller.run_cycle()
+    stored = store.get_result("4488123", 1001)
+    assert stored.discord_message_id is not None
+    assert len(publisher.posted) == 1
+    assert publisher.edited == []
+
+
+async def test_both_members_in_one_race_get_the_beat_line(store, config):
+    started = utcnow() - timedelta(hours=1)
+    poller, _, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started), detection(zwift_id=1002, started_at=started)],
+        results={
+            ("4488123", 1001): make_result(started_at=started, finish_time_s=3000.0),
+            ("4488123", 1002): make_result(
+                zwift_id=1002, started_at=started, finish_time_s=3004.0, position_cat=6
+            ),
+        },
+    )
+    await poller.run_cycle()
+    assert len(publisher.posted) == 2
+    assert "Beat @sondre by 4s" in publisher.posted[0].as_text()
+    assert "Beat @" not in publisher.posted[1].as_text()

@@ -1,0 +1,248 @@
+"""The poll cycle.
+
+Every 20 minutes: ask the provider what each member has finished, card anything
+new, and re-check anything still open. Five members means five light requests
+per cycle, issued one at a time.
+
+The provider is synchronous — `zpdatafetch` is — so every call is pushed to a
+worker thread rather than blocking the Discord gateway heartbeat.
+
+Silent failure is the default failure mode of a poller. Two cycles in a row
+where nothing at all comes back for anyone gets posted to the alerts channel.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import Protocol
+
+from zracing.bot.cards import Card, render_card
+from zracing.config import Config, utcnow
+from zracing.models import Member, RaceDetection, RaceResult, StoredResult
+from zracing.providers.base import ResultsProvider
+from zracing.ratings.standings import profile_summary
+from zracing.revision import apply_revision, is_due
+from zracing.storage.base import Store
+
+log = logging.getLogger(__name__)
+
+
+class Publisher(Protocol):
+    """What the poller needs from Discord, and nothing more."""
+
+    async def post_card(self, card: Card) -> int | None: ...
+    async def edit_card(self, message_id: int, card: Card) -> None: ...
+    async def alert(self, message: str) -> None: ...
+
+
+@dataclass(slots=True)
+class CycleReport:
+    """What one cycle did. Returned for logging, tests and `/recheck`."""
+
+    detections: int = 0
+    posted: int = 0
+    rechecked: int = 0
+    edited: int = 0
+    finalised: int = 0
+    errors: int = 0
+
+    @property
+    def empty(self) -> bool:
+        return self.detections == 0 and self.rechecked == 0
+
+
+class Poller:
+    def __init__(
+        self,
+        provider: ResultsProvider,
+        store: Store,
+        publisher: Publisher,
+        config: Config,
+    ) -> None:
+        self.provider = provider
+        self.store = store
+        self.publisher = publisher
+        self.config = config
+        self._empty_cycles = 0
+        self._alerted = False
+
+    # -- cycle ----------------------------------------------------------------
+
+    async def run_cycle(self) -> CycleReport:
+        report = CycleReport()
+        started_at = utcnow()
+        members = await asyncio.to_thread(self.store.list_members)
+        if not members:
+            log.info("no linked members; nothing to poll")
+            return report
+
+        await self._detect_and_post(members, report)
+        await self._recheck_open(report, since=started_at)
+        await self._watchdog(report, members)
+        log.info(
+            "cycle: %d detections, %d posted, %d rechecked, %d edited, %d final, %d errors",
+            report.detections, report.posted, report.rechecked,
+            report.edited, report.finalised, report.errors,
+        )
+        return report
+
+    async def _detect_and_post(self, members: list[Member], report: CycleReport) -> None:
+        detections = await asyncio.to_thread(self.provider.poll_members, members)
+        by_zwift_id = {member.zwift_id: member for member in members}
+        cutoff = utcnow() - timedelta(hours=self.config.backfill_window_hours)
+
+        # Fetch and store everything new before rendering anything. Two members
+        # in the same race are detected in the same cycle, and a card that says
+        # "Beat @sondre by 4s" needs sondre's result already on the table.
+        fresh: list[StoredResult] = []
+        for detection in detections:
+            member = by_zwift_id.get(detection.zwift_id)
+            if member is None:
+                continue
+            if detection.started_at and detection.started_at < cutoff:
+                continue
+            existing = await asyncio.to_thread(
+                self.store.get_result, detection.race_id, detection.zwift_id
+            )
+            if existing is not None:
+                continue
+            report.detections += 1
+            try:
+                stored = await self._store_new(member, detection)
+            except Exception:
+                report.errors += 1
+                log.exception(
+                    "failed to fetch race %s for %s", detection.race_id, member.display_name
+                )
+                continue
+            if stored is not None:
+                fresh.append(stored)
+
+        for stored in fresh:
+            try:
+                await self._post(stored, report)
+            except Exception:
+                report.errors += 1
+                log.exception("failed to card race %s", stored.race_id)
+
+    async def _store_new(self, member: Member, detection: RaceDetection) -> StoredResult | None:
+        result = await asyncio.to_thread(self.provider.fetch_result, detection.race_id, member)
+        if result is None:
+            # Detected, but the rider has no row in the result yet. Next cycle.
+            log.info("race %s has no row for %s yet", detection.race_id, member.display_name)
+            return None
+        stored = StoredResult(
+            result=_with_detection_metadata(result, detection),
+            member=member,
+            last_checked_at=utcnow(),
+        )
+        return await asyncio.to_thread(self.store.save_result, stored)
+
+    async def _post(self, stored: StoredResult, report: CycleReport) -> StoredResult:
+        card = await self._render(stored)
+        message_id = await self.publisher.post_card(card)
+        stored = replace(stored, discord_message_id=message_id, posted_at=utcnow())
+        await asyncio.to_thread(self.store.save_result, stored)
+        report.posted += 1
+        return stored
+
+    async def _recheck_open(self, report: CycleReport, since: datetime) -> None:
+        open_results = await asyncio.to_thread(self.store.open_results)
+        for stored in open_results:
+            # A result carded moments ago in this same cycle has had no chance
+            # to change, and re-fetching it would be a second request for one
+            # race in one cycle.
+            if stored.last_checked_at and stored.last_checked_at >= since:
+                continue
+            if not is_due(stored, self.config):
+                continue
+            try:
+                await self.recheck(stored, report)
+            except Exception:
+                report.errors += 1
+                log.exception("re-check failed for race %s", stored.race_id)
+
+    async def recheck(
+        self, stored: StoredResult, report: CycleReport | None = None
+    ) -> StoredResult:
+        """Re-fetch one stored result and PATCH its card if anything moved."""
+        report = report or CycleReport()
+        invalidate = getattr(self.provider, "invalidate", None)
+        if callable(invalidate):
+            await asyncio.to_thread(invalidate, stored.race_id)
+
+        fresh = await asyncio.to_thread(self.provider.fetch_result, stored.race_id, stored.member)
+        updated, changed = apply_revision(stored, fresh, self.config)
+        report.rechecked += 1
+
+        if updated.discord_message_id is None:
+            # Stored but never carded — the first post failed. This is the
+            # retry, not a duplicate.
+            updated = await self._post(updated, report)
+        elif changed:
+            card = await self._render(updated)
+            await self.publisher.edit_card(updated.discord_message_id, card)
+            report.edited += 1
+
+        if updated.result.is_final:
+            report.finalised += 1
+        await asyncio.to_thread(self.store.save_result, updated)
+        return updated
+
+    # -- card assembly --------------------------------------------------------
+
+    async def _render(self, stored: StoredResult) -> Card:
+        members = await asyncio.to_thread(self.store.list_members)
+        season = await asyncio.to_thread(self.store.current_season)
+        others = await asyncio.to_thread(self.store.results_for_race, stored.race_id)
+        history = await asyncio.to_thread(self.store.all_results)
+        # The result being carded may not be saved yet, and if it is, this copy
+        # is the fresher one.
+        history = [
+            other
+            for other in history
+            if (other.race_id, other.result.zwift_id) != (stored.race_id, stored.result.zwift_id)
+        ] + [stored]
+        summary = profile_summary(stored.member, members, history, season, self.config)
+        return render_card(stored, others=others, summary=summary)
+
+    # -- watchdog -------------------------------------------------------------
+
+    async def _watchdog(self, report: CycleReport, members: list[Member]) -> None:
+        """Two dead cycles in a row is a broken bot, not a quiet Tuesday.
+
+        "Nothing to do" is normal. "Nothing came back for anybody, twice" is the
+        shape a ZwiftPower login change takes, and it looks exactly like a quiet
+        week until someone asks why their race never appeared.
+        """
+        healthy = getattr(self.provider, "healthy", True)
+        dead = report.errors > 0 or not healthy
+        if dead:
+            self._empty_cycles += 1
+        else:
+            self._empty_cycles = 0
+            if self._alerted:
+                await self.publisher.alert("Poller recovered — results are flowing again.")
+                self._alerted = False
+            return
+
+        if self._empty_cycles >= 2 and not self._alerted:
+            self._alerted = True
+            await self.publisher.alert(
+                f"Poller has returned nothing for all {len(members)} members "
+                f"for {self._empty_cycles} cycles running. ZwiftPower login or "
+                f"layout has probably changed."
+            )
+
+
+def _with_detection_metadata(result: RaceResult, detection: RaceDetection) -> RaceResult:
+    """The per-race payload has no event name or date; the profile row does."""
+    return replace(
+        result,
+        event_title=result.event_title or detection.event_title,
+        started_at=result.started_at or detection.started_at,
+        category=result.category or detection.category,
+    )
