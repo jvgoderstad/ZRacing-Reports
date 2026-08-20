@@ -36,8 +36,27 @@ Be clear-eyed about this before setting it up.
 
 ## 1. Supabase
 
-As in the main README: run `db/schema.sql`, seed a season, take the project URL
-and the service role key.
+Already done for this deployment:
+
+| | |
+|---|---|
+| Project | `ZRacing-Reports` (`dfnutktacqhygwbmhyst`), eu-north-1 |
+| `SUPABASE_URL` | `https://dfnutktacqhygwbmhyst.supabase.co` |
+| Schema | applied, including `recheck_requested` |
+| Season 1 | seeded, running six weeks from 20 Aug |
+| RLS | enabled on all five tables, no policies |
+
+`SUPABASE_KEY` is the **service role** key, from Project Settings → API Keys.
+It is not retrievable through the management API by design, so it has to be
+copied from the dashboard once.
+
+That RLS line matters. The bot uses the service role key, which bypasses RLS
+entirely. The publishable key is meant to be handed out, and with RLS off it
+would give anyone holding it read and write on every table. Enabled with no
+policies, the publishable key can reach nothing — which is right for a service
+with no browser clients.
+
+For a fresh project instead: run `db/schema.sql` and seed a season.
 
 ## 2. Discord
 

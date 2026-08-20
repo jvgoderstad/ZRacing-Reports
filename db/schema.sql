@@ -85,3 +85,19 @@ create table if not exists ratings (
   velo_rank   integer,
   primary key (member_id, season_id)
 );
+
+-- Row-level security.
+--
+-- The bot connects with the service role key, which bypasses RLS entirely. The
+-- publishable ("anon") key is designed to be handed out, and with RLS off it
+-- would grant the whole internet read and write on every table here. Enabling
+-- RLS and defining no policies is the correct posture for a service that has no
+-- browser clients: the anon key can reach nothing at all.
+--
+-- If a web standings page ever wants read access, add a select-only policy for
+-- the anon role on the specific tables — never a blanket one.
+alter table members enable row level security;
+alter table seasons enable row level security;
+alter table races   enable row level security;
+alter table results enable row level security;
+alter table ratings enable row level security;
