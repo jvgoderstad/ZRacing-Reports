@@ -40,6 +40,17 @@ psql "$SUPABASE_CONNECTION_STRING" -f db/schema.sql
 docker compose up -d --build
 ```
 
+On a host that can't comfortably build — a 1GB ARM NAS, anything without a
+compiler you want to feed — pull a pre-built image instead:
+
+```sh
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+See [docs/synology.md](docs/synology.md) for the Synology path, including the
+models Synology excludes from Container Manager.
+
 Before any of that, prove the data layer:
 
 ```sh
