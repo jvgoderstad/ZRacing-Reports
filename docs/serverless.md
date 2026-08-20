@@ -97,14 +97,12 @@ Discord validates the endpoint by sending a deliberately invalid signature and
 expecting a 401. If saving fails, the signature verification is the thing to
 look at — not the command logic.
 
-Finally, register the commands (they exist in code, but Discord needs telling):
+Finally, register the commands (they exist in code, but Discord needs telling).
+Add `DISCORD_APP_ID`, `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID` to the
+repository secrets alongside the others, then run **Actions →
+register-commands → Run workflow**. No local Python needed.
 
-```sh
-DISCORD_APP_ID=... DISCORD_BOT_TOKEN=... DISCORD_GUILD_ID=... \
-  python scripts/register_commands.py
-```
-
-Run that again whenever a command's name, description or options change.
+Run it again whenever a command's name, description or options change.
 
 ## 4. The poller on GitHub Actions
 
