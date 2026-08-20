@@ -24,7 +24,12 @@ class Store(Protocol):
         ...
 
     def open_results(self) -> list[StoredResult]:
-        """Results still subject to revision (`is_final` false)."""
+        """Results the poller should look at: not yet final, or explicitly
+        requested by `/recheck`."""
+        ...
+
+    def mark_due(self, race_id: str, zwift_id: int) -> bool:
+        """Flag one result for re-check on the next cycle. False if unknown."""
         ...
 
     def known_race_ids(self, zwift_id: int) -> set[str]: ...

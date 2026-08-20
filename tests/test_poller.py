@@ -10,7 +10,7 @@ import pytest
 from tests.conftest import make_result
 from zracing.bot.cards import Card
 from zracing.config import utcnow
-from zracing.models import Flag, RaceDetection, Status
+from zracing.models import Flag, RaceDetection, Status, StoredResult
 from zracing.poller import Poller
 from zracing.storage.memory import MemoryStore
 
@@ -278,3 +278,75 @@ async def test_both_members_in_one_race_get_the_beat_line(store, config):
     assert len(publisher.posted) == 2
     assert "Beat @sondre by 4s" in publisher.posted[0].as_text()
     assert "Beat @" not in publisher.posted[1].as_text()
+
+
+async def test_a_requested_recheck_beats_the_schedule_and_final(store, config):
+    """/recheck has to mean something even on a finished, final result."""
+    started = utcnow() - timedelta(days=3)
+    result = make_result(started_at=started)
+    poller, provider, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): result},
+    )
+    stored = store.save_result(
+        StoredResult(
+            result=replace(result, is_final=True, status=Status.FINAL),
+            member=store.get_member_by_discord_id(1),
+            discord_message_id=4242,
+            last_checked_at=started,
+        )
+    )
+    assert stored.result.is_final is True
+
+    await poller.run_cycle()
+    assert provider.fetch_calls == []  # final, nothing scheduled
+
+    store.mark_due("4488123", 1001)
+    provider.results[("4488123", 1001)] = replace(result, position_cat=2)
+    await poller.run_cycle()
+
+    assert provider.fetch_calls == [("4488123", 1001)]
+    updated = store.get_result("4488123", 1001)
+    assert updated.recheck_requested is False  # consumed, not left to loop forever
+    assert "P2" in publisher.edited[-1][1].as_text()
+    assert publisher.posted == []  # patched, never reposted
+
+
+async def test_a_rechecked_race_keeps_its_place_in_the_standings(store, config, members):
+    """End-to-end guard on the metadata bug: a patched card must still count."""
+    from zracing.ratings.standings import standings
+
+    started = utcnow() - timedelta(hours=3)
+    posted = make_result(started_at=started, zp_points=18.0)
+    # The re-check payload has no event metadata, exactly like the real one.
+    revised = replace(
+        posted,
+        event_title="",
+        route=None,
+        distance_km=None,
+        started_at=None,
+        category="",
+        position_cat=3,
+    )
+    poller, provider, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): posted},
+    )
+    await poller.run_cycle()
+    provider.results[("4488123", 1001)] = revised
+    await poller.run_cycle()
+
+    stored = store.get_result("4488123", 1001)
+    assert stored.result.started_at == started
+    assert stored.result.event_title == "ZHR Morning Race"
+    assert "ZHR Morning Race" in publisher.edited[-1][1].as_text()
+
+    season = store.current_season()
+    table = standings(members, store.all_results(), season, config)
+    jorgen = next(s for s in table if s.member.display_name == "jorgen")
+    assert jorgen.races == 1
+    assert jorgen.zp_points == 18.0

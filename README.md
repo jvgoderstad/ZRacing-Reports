@@ -74,6 +74,15 @@ zracing --dry-run 7574336 1234567
 That runs one cycle against an in-memory store and prints the cards to the
 terminal.
 
+### With no hardware at all
+
+There is a second deployment shape that needs nothing switched on: GitHub
+Actions runs one poll cycle every 20 minutes, cards post and patch through a
+Discord webhook, and the six slash commands are served by a Vercel function via
+Discord's HTTP interactions endpoint. Same poller, same revision logic, same
+cards — see [docs/serverless.md](docs/serverless.md) for setup and for what it
+costs you (schedule drift, and `/recheck` becoming asynchronous).
+
 ## How it fits together
 
 ```
@@ -95,6 +104,9 @@ Docker container
 | `zracing/ratings/standings.py` | season table, profile, head-to-head |
 | `zracing/bot/cards.py` | the card, rendered without needing a gateway |
 | `zracing/storage/` | Supabase in production, in-memory in tests |
+| `zracing/bot/handlers.py` | the six commands, shared by both front ends |
+| `zracing/bot/webhook.py` | posting and patching cards without a gateway |
+| `zracing/interactions.py` | Discord HTTP interactions: verify, dispatch |
 | `zracing/keyring_env.py` | the container keyring shim |
 
 Everything reaches ZwiftPower through

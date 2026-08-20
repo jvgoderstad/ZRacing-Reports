@@ -54,16 +54,23 @@ class Card:
         body = "\n".join(line for line in self.lines if line is not None)
         return f"🏁  {self.title}\n    {self.subtitle}\n\n{body}\n    {self.footer}"
 
+    def to_embed_dict(self) -> dict:
+        """The card as Discord's wire format.
+
+        Both front ends post the same JSON: the gateway client wraps it in a
+        `discord.Embed`, the webhook publisher sends it straight over REST.
+        """
+        return {
+            "title": self.title,
+            "description": "\n".join([self.subtitle, "", *self.lines]),
+            "color": self.colour,
+            "footer": {"text": self.footer},
+        }
+
     def to_embed(self):  # pragma: no cover - thin adapter over discord.py
         import discord
 
-        embed = discord.Embed(
-            title=self.title,
-            description="\n".join([self.subtitle, "", *self.lines]),
-            colour=self.colour,
-        )
-        embed.set_footer(text=self.footer)
-        return embed
+        return discord.Embed.from_dict(self.to_embed_dict())
 
 
 def ordinal(n: int) -> str:

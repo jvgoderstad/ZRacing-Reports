@@ -147,10 +147,37 @@ class RaceResult:
             updates["status"] = other.status
             updates["is_final"] = other.is_final
         else:
-            updates = {name: getattr(other, name) for name in owned}
+            updates = {}
+            for name in owned:
+                value = getattr(other, name)
+                if name in FILL_ONLY_FIELDS and value in (None, "", ()):
+                    continue
+                updates[name] = value
         updates.pop("race_id", None)
         updates.pop("zwift_id", None)
         return replace(self, **updates)
+
+
+FILL_ONLY_FIELDS = frozenset(
+    {
+        "event_title",
+        "route",
+        "distance_km",
+        "started_at",
+        "category",
+    }
+)
+"""Fields where an empty value means "this payload doesn't carry it", not "clear it".
+
+The race's name, date and category live on the rider's *profile* row, which is
+where detection sees them — ZwiftPower's per-race result payload has none of it.
+Without this, the first re-check would blank the card's header and, because
+season membership is decided by `started_at`, quietly drop the race out of the
+standings.
+
+Everything outside this set stays genuinely clearable: a flag that ZwiftPower
+dropped on review has to disappear from the card.
+"""
 
 
 SOURCE_FIELDS: dict[str, tuple[str, ...]] = {
@@ -200,6 +227,11 @@ class StoredResult:
     posted_at: datetime | None = None
     last_checked_at: datetime | None = None
     recheck_count: int = 0
+    recheck_requested: bool = False
+    """Set by `/recheck`. There is no always-on process in the serverless
+    deployment to act on the command directly, so the request is left here for
+    the next poll cycle to pick up — and it overrides both the schedule and
+    `is_final`, which is what "force" has to mean."""
 
     @property
     def race_id(self) -> str:

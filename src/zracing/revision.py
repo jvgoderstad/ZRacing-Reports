@@ -68,6 +68,8 @@ def next_check_at(stored: StoredResult, config: Config) -> datetime | None:
 
 
 def is_due(stored: StoredResult, config: Config, now: datetime | None = None) -> bool:
+    if stored.recheck_requested:
+        return True
     due = next_check_at(stored, config)
     if due is None:
         return False
@@ -126,6 +128,7 @@ def apply_revision(
         result=updated_result,
         last_checked_at=now,
         recheck_count=stored.recheck_count + 1,
+        recheck_requested=False,
     )
     final = should_finalise(candidate, config, now, previous_status=stored.result.status)
     if final and updated_result.status is Status.PROVISIONAL:

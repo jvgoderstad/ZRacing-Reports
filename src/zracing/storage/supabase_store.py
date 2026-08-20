@@ -163,6 +163,7 @@ class SupabaseStore:
             "posted_at": _iso(stored.posted_at),
             "last_checked_at": _iso(stored.last_checked_at),
             "recheck_count": stored.recheck_count,
+            "recheck_requested": stored.recheck_requested,
         }
         self._db.table("results").upsert(payload, on_conflict="member_id,race_id").execute()
         return stored
@@ -206,11 +207,39 @@ class SupabaseStore:
         rows = (
             self._db.table("results")
             .select("*, races(*), members(*)")
-            .eq("is_final", False)
+            .or_("is_final.eq.false,recheck_requested.eq.true")
             .execute()
             .data
         ) or []
         return [self._stored(row) for row in rows]
+
+    def mark_due(self, race_id: str, zwift_id: int) -> bool:
+        member_id = self.member_row_id(zwift_id)
+        race_row_id = self._race_ids.get(str(race_id))
+        if race_row_id is None:
+            races = (
+                self._db.table("races")
+                .select("id")
+                .eq("zwift_event_id", str(race_id))
+                .limit(1)
+                .execute()
+                .data
+            ) or []
+            if not races:
+                return False
+            race_row_id = int(races[0]["id"])
+            self._race_ids[str(race_id)] = race_row_id
+        if member_id is None:
+            return False
+        updated = (
+            self._db.table("results")
+            .update({"recheck_requested": True})
+            .eq("member_id", member_id)
+            .eq("race_id", race_row_id)
+            .execute()
+            .data
+        ) or []
+        return bool(updated)
 
     def known_race_ids(self, zwift_id: int) -> set[str]:
         member_id = self.member_row_id(zwift_id)
@@ -266,6 +295,7 @@ class SupabaseStore:
             posted_at=_dt(row.get("posted_at")),
             last_checked_at=_dt(row.get("last_checked_at")),
             recheck_count=int(row.get("recheck_count") or 0),
+            recheck_requested=bool(row.get("recheck_requested")),
         )
 
     # -- seasons and ratings --------------------------------------------------

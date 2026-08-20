@@ -1,0 +1,122 @@
+"""Discord HTTP interactions — slash commands with no gateway.
+
+Discord will POST every slash command to a public HTTPS endpoint if you give it
+one, which is how the six commands survive in a deployment that has no
+always-on process.
+
+Two rules Discord enforces, and both are load-bearing:
+
+  1. **Every request must be verified.** Discord signs each POST with Ed25519
+     over `timestamp + body`. An endpoint that skips this lets anyone on the
+     internet run `/link` as anybody. Unverified requests must get a 401, and
+     Discord itself checks that during endpoint registration.
+  2. **Reply within 3 seconds** or the interaction is dead. Every handler here
+     is one or two Supabase reads, which is comfortably inside that — but it is
+     the reason `/recheck` queues work for the next poll cycle instead of
+     logging in to ZwiftPower and fetching.
+
+Transport-agnostic on purpose: this module takes bytes and returns a dict, so it
+is testable without a web framework and portable off Vercel if that ever matters.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from zracing.bot.handlers import Commands, Reply
+
+log = logging.getLogger(__name__)
+
+PING = 1
+APPLICATION_COMMAND = 2
+
+PONG = 1
+CHANNEL_MESSAGE_WITH_SOURCE = 4
+
+EPHEMERAL = 1 << 6
+
+
+class Unauthorized(Exception):
+    """The signature did not check out. Answer 401 and nothing else."""
+
+
+def verify(public_key: str, signature: str, timestamp: str, body: bytes) -> None:
+    """Raise `Unauthorized` unless Discord really signed this request."""
+    if not (public_key and signature and timestamp):
+        raise Unauthorized("missing signature material")
+    try:
+        key = Ed25519PublicKey.from_public_bytes(bytes.fromhex(public_key))
+        key.verify(bytes.fromhex(signature), timestamp.encode() + body)
+    except (InvalidSignature, ValueError) as exc:
+        raise Unauthorized(str(exc)) from exc
+
+
+def _option(data: dict[str, Any], name: str) -> Any:
+    for option in data.get("options") or []:
+        if option.get("name") == name:
+            return option.get("value")
+    return None
+
+
+def _invoker(payload: dict[str, Any]) -> tuple[int, str]:
+    """Who ran the command. In a guild that's `member.user`; in a DM, `user`."""
+    user = (payload.get("member") or {}).get("user") or payload.get("user") or {}
+    display = user.get("global_name") or user.get("username") or "someone"
+    return int(user.get("id", 0)), display
+
+
+def _resolved_name(payload: dict[str, Any], user_id: int) -> str:
+    users = (payload["data"].get("resolved") or {}).get("users") or {}
+    user = users.get(str(user_id)) or {}
+    return user.get("global_name") or user.get("username") or "that rider"
+
+
+def _message(reply: Reply) -> dict[str, Any]:
+    data: dict[str, Any] = {"content": reply.content, "allowed_mentions": {"parse": []}}
+    if reply.ephemeral:
+        data["flags"] = EPHEMERAL
+    return {"type": CHANNEL_MESSAGE_WITH_SOURCE, "data": data}
+
+
+def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
+    """Turn one verified interaction into the JSON body Discord expects."""
+    if payload.get("type") == PING:
+        return {"type": PONG}
+
+    if payload.get("type") != APPLICATION_COMMAND:
+        return _message(Reply("Not something this bot knows how to do.", ephemeral=True))
+
+    data = payload.get("data") or {}
+    name = data.get("name")
+    user_id, display_name = _invoker(payload)
+
+    try:
+        if name == "link":
+            return _message(commands.link(user_id, display_name, int(_option(data, "zwift_id"))))
+
+        if name == "profile":
+            target = _option(data, "member")
+            if target:
+                return _message(commands.profile(int(target), _resolved_name(payload, int(target))))
+            return _message(commands.profile(user_id, display_name))
+
+        if name == "h2h":
+            return _message(commands.h2h(user_id, int(_option(data, "member"))))
+
+        if name == "standings":
+            return _message(commands.standings())
+
+        if name == "season":
+            return _message(commands.season())
+
+        if name == "recheck":
+            return _message(commands.request_recheck(user_id, str(_option(data, "race"))))
+    except Exception:
+        log.exception("command %s failed", name)
+        return _message(Reply("That broke. The logs know why.", ephemeral=True))
+
+    return _message(Reply(f"Unknown command `{name}`.", ephemeral=True))

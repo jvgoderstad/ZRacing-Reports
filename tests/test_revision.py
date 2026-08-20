@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 from tests.conftest import RACE_START, make_result, make_stored
@@ -80,3 +81,48 @@ def test_card_changed_ignores_bookkeeping():
     before = make_result()
     assert card_changed(before, make_result()) is False
     assert card_changed(before, make_result(zp_points=22.0)) is True
+
+
+def _bare_result():
+    """What the provider actually returns on a re-check.
+
+    ZwiftPower's per-race payload carries no event name, date or route — those
+    live on the rider's profile row, which is only read during detection.
+    """
+    return make_result(
+        event_title="", route=None, distance_km=None, started_at=None, category=""
+    )
+
+
+def test_a_recheck_never_blanks_the_event_metadata(config, members):
+    """The bug this test exists for cost the card its title and the race its season."""
+    stored = make_stored(members[0], discord_message_id=99)
+    updated, _ = apply_revision(stored, _bare_result(), config, now=RACE_START + timedelta(hours=2))
+
+    assert updated.result.event_title == "ZHR Morning Race"
+    assert updated.result.route == "Watopia Figure 8"
+    assert updated.result.distance_km == 34.2
+    assert updated.result.started_at == RACE_START
+    assert updated.result.category == "B"
+
+
+def test_metadata_preservation_does_not_freeze_the_result(config, members):
+    """Fill-only applies to what the payload lacks, not to what it revises."""
+    stored = make_stored(members[0], discord_message_id=99)
+    fresh = replace(_bare_result(), position_cat=3, zp_points=22.0)
+    updated, changed = apply_revision(stored, fresh, config, now=RACE_START + timedelta(hours=2))
+
+    assert changed is True
+    assert updated.result.position_cat == 3
+    assert updated.result.zp_points == 22.0
+
+
+def test_metadata_still_fills_in_when_it_was_missing(config, members):
+    """A card first seen without a title should take one when it appears."""
+    stored = make_stored(members[0], event_title="", category="", discord_message_id=99)
+    fresh = make_result(event_title="ZHR Morning Race", category="B")
+    updated, changed = apply_revision(stored, fresh, config, now=RACE_START + timedelta(hours=2))
+
+    assert changed is True
+    assert updated.result.event_title == "ZHR Morning Race"
+    assert updated.result.category == "B"

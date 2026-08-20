@@ -6,6 +6,8 @@ before any Supabase project exists.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from zracing.config import utcnow
 from zracing.models import Member, Rating, Season, StoredResult
 
@@ -59,7 +61,16 @@ class MemoryStore:
         return sorted(self._results.values(), key=_started_at_key, reverse=True)
 
     def open_results(self) -> list[StoredResult]:
-        return [s for s in self._results.values() if not s.result.is_final]
+        return [
+            s for s in self._results.values() if not s.result.is_final or s.recheck_requested
+        ]
+
+    def mark_due(self, race_id: str, zwift_id: int) -> bool:
+        stored = self._results.get((str(race_id), zwift_id))
+        if stored is None:
+            return False
+        self._results[(str(race_id), zwift_id)] = replace(stored, recheck_requested=True)
+        return True
 
     def known_race_ids(self, zwift_id: int) -> set[str]:
         return {race_id for race_id, zid in self._results if zid == zwift_id}

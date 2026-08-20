@@ -1,0 +1,45 @@
+# The scheduler, in the deployment that has no always-on process.
+#
+# One poll cycle every 20 minutes: detect new races, card them, re-check the
+# open ones, patch anything that moved. State lives in Supabase, so each run
+# starts cold and picks up exactly where the last one left off.
+#
+# GitHub's scheduled runs are best-effort and drift by 5-20 minutes under load.
+# That is fine here — a race card is not time-critical to the minute — but it
+# does mean the 20-minute interval is a floor, not a promise.
+name: poll
+
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+# Never let a slow cycle overlap the next one: two pollers running at once would
+# both see the same race as new.
+concurrency:
+  group: poll
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install ".[poller]"
+
+      - name: Run one poll cycle
+        env:
+          ZWIFTPOWER_USERNAME: ${{ secrets.ZWIFTPOWER_USERNAME }}
+          ZWIFTPOWER_PASSWORD: ${{ secrets.ZWIFTPOWER_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          RESULTS_WEBHOOK_URL: ${{ secrets.RESULTS_WEBHOOK_URL }}
+          ALERTS_WEBHOOK_URL: ${{ secrets.ALERTS_WEBHOOK_URL }}
+        run: zracing --once --verbose

@@ -13,7 +13,7 @@ COPY src ./src
 COPY scripts ./scripts
 COPY db ./db
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir ".[poller,gateway]"
 
 # No system keyring in here; credentials come from the environment through the
 # shim in zracing/keyring_env.py. Nothing is written to disk.

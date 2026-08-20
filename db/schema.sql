@@ -63,6 +63,8 @@ create table if not exists results (
   posted_at          timestamptz,
   last_checked_at    timestamptz,
   recheck_count      integer     not null default 0,
+  -- Set by /recheck; the next poll cycle acts on it and clears it.
+  recheck_requested  boolean     not null default false,
 
   unique (member_id, race_id)
 );
@@ -70,6 +72,8 @@ create table if not exists results (
 -- The poller's hot query: everything still being re-checked.
 create index if not exists results_open_idx on results (is_final, last_checked_at)
   where is_final = false;
+create index if not exists results_requested_idx on results (recheck_requested)
+  where recheck_requested;
 
 create table if not exists ratings (
   member_id   bigint  not null references members(id) on delete cascade,

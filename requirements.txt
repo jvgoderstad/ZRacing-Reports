@@ -1,0 +1,6 @@
+# Vercel installs this for the interactions endpoint only. Deliberately not the
+# whole project: the endpoint never touches ZwiftPower, so zpdatafetch and its
+# lxml/protobuf weight stay out of the function bundle.
+supabase>=2.11,<3
+httpx>=0.27
+cryptography>=42

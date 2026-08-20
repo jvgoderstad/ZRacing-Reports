@@ -43,6 +43,10 @@ class Config:
     results_channel_id: int = 0
     alerts_channel_id: int = 0
 
+    # --- webhook transport (serverless deployment) ---------------------------
+    results_webhook_url: str = ""
+    alerts_webhook_url: str = ""
+
     # --- storage -------------------------------------------------------------
     supabase_url: str = ""
     supabase_key: str = ""
@@ -87,6 +91,8 @@ class Config:
             discord_guild_id=_int("DISCORD_GUILD_ID", 0),
             results_channel_id=_int("RESULTS_CHANNEL_ID", 0),
             alerts_channel_id=_int("ALERTS_CHANNEL_ID", 0),
+            results_webhook_url=os.environ.get("RESULTS_WEBHOOK_URL", ""),
+            alerts_webhook_url=os.environ.get("ALERTS_WEBHOOK_URL", ""),
             supabase_url=os.environ.get("SUPABASE_URL", ""),
             supabase_key=os.environ.get("SUPABASE_KEY", ""),
             poll_interval_minutes=_int("POLL_INTERVAL_MINUTES", 20),
@@ -107,6 +113,17 @@ class Config:
             "DISCORD_TOKEN": self.discord_token,
             "DISCORD_GUILD_ID": self.discord_guild_id,
             "RESULTS_CHANNEL_ID": self.results_channel_id,
+            "SUPABASE_URL": self.supabase_url,
+            "SUPABASE_KEY": self.supabase_key,
+            "ZWIFTPOWER_USERNAME": os.environ.get("ZWIFTPOWER_USERNAME", ""),
+            "ZWIFTPOWER_PASSWORD": os.environ.get("ZWIFTPOWER_PASSWORD", ""),
+        }
+        return [name for name, value in required.items() if not value]
+
+    def missing_for_poll(self) -> list[str]:
+        """What one scheduled poll cycle needs. No Discord token, no gateway."""
+        required = {
+            "RESULTS_WEBHOOK_URL": self.results_webhook_url,
             "SUPABASE_URL": self.supabase_url,
             "SUPABASE_KEY": self.supabase_key,
             "ZWIFTPOWER_USERNAME": os.environ.get("ZWIFTPOWER_USERNAME", ""),

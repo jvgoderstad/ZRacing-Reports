@@ -6,6 +6,12 @@
       ├─ zpdatafetch    data layer
       └─ Supabase       state
 
+There is a second shape with no always-on process at all: `--once` runs exactly
+one poll cycle and exits, posting through a Discord webhook instead of the
+gateway. That is what the scheduled GitHub Actions workflow runs, with the six
+slash commands served separately by `api/interactions.py`. Same poller, same
+revision logic, same cards — only the scheduler and the transport differ.
+
 `--dry-run` runs the poll cycle against an in-memory store and prints cards to
 the terminal instead of Discord. It needs ZwiftPower credentials and a Zwift id
 and nothing else, which makes it the fastest way to see whether the data layer
@@ -110,6 +116,34 @@ def _guarded(poller: Poller):
     return job
 
 
+async def run_once(config: Config) -> int:
+    """One poll cycle, then exit. The serverless deployment's whole runtime.
+
+    Nothing is held open between cycles, so everything the poller needs is
+    rebuilt here: state comes from Supabase, and the message ids that make
+    revision work were written there by previous runs.
+    """
+    from zracing.bot.webhook import WebhookPublisher
+    from zracing.storage.supabase_store import SupabaseStore
+
+    missing = config.missing_for_poll()
+    if missing:
+        raise SystemExit("missing configuration: " + ", ".join(missing))
+
+    store = SupabaseStore.connect(config.supabase_url, config.supabase_key)
+    publisher = WebhookPublisher(config.results_webhook_url, config.alerts_webhook_url)
+    poller = Poller(ZwiftPowerProvider(config), store, publisher, config)
+
+    report = await poller.run_cycle()
+    log.info(
+        "cycle complete: %d posted, %d edited, %d final, %d errors",
+        report.posted, report.edited, report.finalised, report.errors,
+    )
+    # Handled errors are reported to the alerts channel by the poller's own
+    # watchdog; failing the workflow run on top of that would just cry wolf.
+    return 0
+
+
 async def run_dry(config: Config, zwift_ids: list[int]) -> None:
     store = MemoryStore(
         members=[
@@ -140,6 +174,11 @@ def main(argv: list[str] | None = None) -> int:
         metavar="ZWIFT_ID",
         help="poll these Zwift ids once and print the cards instead of posting them",
     )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="run a single poll cycle against Supabase, posting via webhook, then exit",
+    )
     parser.add_argument("--verbose", "-v", action="store_true")
     args = parser.parse_args(argv)
 
@@ -156,6 +195,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         asyncio.run(run_dry(config, args.dry_run))
         return 0
+
+    if args.once:
+        return asyncio.run(run_once(config))
 
     asyncio.run(run_bot(config))
     return 0
