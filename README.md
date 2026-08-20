@@ -41,12 +41,16 @@ docker compose up -d --build
 ```
 
 On a host that can't comfortably build — a 1GB ARM NAS, anything without a
-compiler you want to feed — pull a pre-built image instead:
+compiler you want to feed — pull a pre-built image instead. GitHub Actions
+builds it for amd64 and arm64 on every push:
 
 ```sh
+echo "$GHCR_TOKEN" | docker login ghcr.io -u jvgoderstad --password-stdin
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
+
+The login is only needed while the repository is private.
 
 See [docs/synology.md](docs/synology.md) for the Synology path, including the
 models Synology excludes from Container Manager.

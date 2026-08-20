@@ -63,8 +63,21 @@ View → Show hidden files, or create `.env` over SSH.
 ```sh
 cp .env.example .env
 vi .env                                          # fill in every value
+```
+
+The repository is private, so the image is too. Authenticate once — GitHub →
+Settings → Developer settings → Personal access tokens → classic, with the
+`read:packages` scope, then:
+
+```sh
+echo 'ghp_yourtoken' | docker login ghcr.io -u jvgoderstad --password-stdin
 docker compose -f docker-compose.ghcr.yml pull
 ```
+
+The login persists in `/root/.docker/config.json`, so this is a one-time step.
+(Making the GHCR package public instead removes the need for it — Packages →
+zracing-reports → Package settings → Change visibility. The image contains no
+secrets; everything comes from `.env` at runtime.)
 
 Prove the data layer before starting anything long-running:
 
