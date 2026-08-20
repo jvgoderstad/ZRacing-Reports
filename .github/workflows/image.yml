@@ -5,9 +5,11 @@
 # here means those machines only ever pull.
 name: image
 
+# Only on demand and on release tags. On a private repo every push-triggered
+# multi-arch build eats into the free minutes the poller needs.
 on:
   push:
-    branches: ["main", "claude/**"]
+    tags: ["v*"]
   workflow_dispatch:
 
 env:
