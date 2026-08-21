@@ -4,14 +4,24 @@
 # open ones, patch anything that moved. State lives in Supabase, so each run
 # starts cold and picks up exactly where the last one left off.
 #
+# ┌──────────────────────────────────────────────────────────────────────────┐
+# │  THE SCHEDULE IS OFF UNTIL SETUP IS FINISHED.                            │
+# │                                                                          │
+# │  Uncomment the two `schedule:` lines below once the repository secrets   │
+# │  exist and a manual run has come back green. Until then every firing is  │
+# │  a no-op that still bills a full minute — Actions rounds up — which on   │
+# │  a private repo is ~2,160 wasted minutes a month, the whole free tier.   │
+# │  See docs/serverless.md.                                                 │
+# └──────────────────────────────────────────────────────────────────────────┘
+#
 # GitHub's scheduled runs are best-effort and drift by 5-20 minutes under load.
 # That is fine here — a race card is not time-critical to the minute — but it
 # does mean the 20-minute interval is a floor, not a promise.
 name: poll
 
 on:
-  schedule:
-    - cron: "*/20 * * * *"
+  # schedule:
+  #   - cron: "*/20 * * * *"
   workflow_dispatch:
 
 # Never let a slow cycle overlap the next one: two pollers running at once would
@@ -27,14 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      # Until the secrets exist this workflow would fail every 20 minutes and
-      # mail a red X each time, which trains you to ignore the Actions tab —
-      # the one place the real failures show up.
+      # Before any setup. Skipping the install after `setup-python` has armed
+      # its pip cache leaves the post-job save with no cache directory to write,
+      # and that failure marks the whole run red — the guard would cause exactly
+      # the noise it exists to prevent.
       - name: Check configuration
         id: configured
         env:
@@ -46,6 +52,12 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - uses: actions/setup-python@v5
+        if: steps.configured.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
 
       - if: steps.configured.outputs.ready == 'true'
         run: pip install ".[poller]"

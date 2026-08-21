@@ -26,10 +26,12 @@ Be clear-eyed about this before setting it up.
   activity.** Push something, or re-enable it in the Actions tab. This is the
   failure mode most likely to bite you months from now, and it is silent.
 - **Actions minutes are only free without limit on public repositories.** A
-  20-minute cadence is ~2,160 runs a month; at roughly a minute each that
-  overruns the 2,000-minute free allowance for private repos. Either make the
-  repository public — there are no secrets in it, everything comes from
-  environment variables — or widen the cron to `*/30`, which fits.
+  20-minute cadence is ~2,160 runs a month, billed per minute rounded up, which
+  overruns the 2,000-minute free allowance for private repos — and the overrun
+  is silent: the poller simply stops. Either make the repository public (there
+  are no secrets in it; everything comes from environment variables and
+  encrypted secrets, neither of which live in the tree), or widen the cron to
+  `*/30`, which fits inside the allowance with room to spare.
 - **`/recheck` becomes asynchronous.** With no process standing by, it marks the
   result and the next cycle does the fetch. The command says so rather than
   pretending otherwise.
@@ -123,7 +125,24 @@ workflow — and read the log. That first manual run is the equivalent of the
 `prove_data_layer.py` step: it tells you whether ZwiftPower login works from a
 runner, whether Supabase accepts writes, and whether the webhook posts.
 
-After that it runs itself every 20 minutes.
+### Last step: turn the schedule on
+
+`poll.yml` ships with its `schedule:` trigger commented out. Once the manual run
+comes back green, uncomment these two lines and push:
+
+```yaml
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+```
+
+It is off by default because Actions bills **per minute, rounded up**. An
+unconfigured repo firing every 20 minutes spends a full minute per no-op run —
+about 2,160 minutes a month, which is the entire free private-repo allowance,
+for nothing.
+
+Which brings up the arithmetic you need to settle before turning it on.
 
 ## Watching it
 
