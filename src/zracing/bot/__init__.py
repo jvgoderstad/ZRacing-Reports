@@ -1,1 +1,1 @@
-"""The Discord surface: the card, the six commands, and the webhook."""
+"""The Discord surface: the card, the slash commands, and the webhook."""

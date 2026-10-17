@@ -28,7 +28,7 @@ No hardware, nothing to keep switched on — four free services:
 ```
 GitHub Actions    zracing poll, every 20 minutes: detect, card, re-check, patch
 Discord webhook   how cards get posted and later patched in place
-Vercel            api/interactions.py: the six slash commands
+Vercel            api/interactions.py: the slash commands
 Supabase          all state
 ```
 
@@ -102,7 +102,7 @@ environment variables → Deploy. No build settings; `vercel.json` covers it.
   recent races;
 - `interactions_url` — `https://<your-project>.vercel.app/api/interactions`.
 
-It registers the six slash commands, points Discord at Vercel (Discord rejects
+It registers the slash commands, points Discord at Vercel (Discord rejects
 the URL unless signature checking works, so this doubles as a test), then runs
 doctor. Green means done. Re-run it any time something looks off, and after
 changing a command's definition in `src/zracing/discord_app.py`.
@@ -156,6 +156,7 @@ see what the bot would post.
 | `/standings` | Season table |
 | `/season` | Current season status, days remaining |
 | `/recheck <race>` | Queue a re-poll for the next cycle |
+| `/help` | What the bot does, and every command — only you see it |
 
 ## Result revision
 
@@ -220,7 +221,7 @@ exactly like a quiet week. It says once, and says again when it recovers.
 | `zracing/ratings/` | Clean, season table, profile, head-to-head |
 | `zracing/bot/cards.py` | the card, rendered without needing Discord |
 | `zracing/bot/webhook.py` | posting and patching cards |
-| `zracing/bot/handlers.py` | the six commands |
+| `zracing/bot/handlers.py` | the slash commands |
 | `zracing/interactions.py` | Discord HTTP interactions: verify, dispatch |
 | `zracing/storage/` | Supabase in production, in-memory for tests and `dry-run` |
 | `zracing/keyring_env.py` | lets `zpdatafetch` read credentials from the environment |

@@ -1,4 +1,4 @@
-"""The six commands, with no Discord library in sight.
+"""The slash commands, with no Discord library in sight.
 
 The interactions endpoint (`api/interactions.py` -> `zracing.interactions`)
 calls these. Keeping them free of HTTP and Discord payloads is what makes them
@@ -89,6 +89,13 @@ class Commands:
         return Reply(views.standings_table(table, season))
 
     # -- /season --------------------------------------------------------------
+
+    def help(self) -> Reply:
+        from zracing.discord_app import COMMANDS
+
+        return Reply(
+            views.help_text(COMMANDS, self.config.poll_interval_minutes), ephemeral=True
+        )
 
     def season(self) -> Reply:
         season = current_season(self.config)

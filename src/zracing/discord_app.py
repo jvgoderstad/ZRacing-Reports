@@ -79,6 +79,7 @@ COMMANDS: list[dict[str, Any]] = [
             }
         ],
     },
+    {"name": "help", "description": "What this bot does, and its commands"},
 ]
 
 
