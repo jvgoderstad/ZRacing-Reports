@@ -28,7 +28,7 @@ Elo — phase 2 brings vELO, which does rating properly against the whole field.
 No hardware, nothing to keep switched on — four free services:
 
 ```
-GitHub Actions    zracing poll, every 20 minutes: detect, card, re-check, patch
+GitHub Actions    zracing poll, every 30 minutes: detect, card, re-check, patch
 Discord webhook   how cards get posted and later patched in place
 Vercel            api/interactions.py: the slash commands
 Supabase          all state
@@ -109,27 +109,29 @@ the URL unless signature checking works, so this doubles as a test), then runs
 doctor. Green means done. Re-run it any time something looks off, and after
 changing a command's definition in `src/zracing/discord_app.py`.
 
-### 6. Link everyone, then switch the schedule on
+### 6. Link everyone
 
-Each member runs `/link <zwift-id>` in Discord. Then run **Actions → poll → Run
-workflow** once and read the log.
+Each member runs `/link <zwift-id>` in Discord, or someone with Manage Server
+links them with `/link <zwift-id> member:@them`. The poll is already scheduled
+(every 30 minutes, at :07 and :37); to watch one straight away, run **Actions →
+poll → Run workflow** and read the log.
 
-Last, uncomment the two `schedule:` lines at the top of
-[`.github/workflows/poll.yml`](.github/workflows/poll.yml) and push. It ships off
-because every firing bills a full minute even when it does nothing.
+To pause polling, disable the workflow in the Actions tab (… → Disable
+workflow) rather than editing the schedule.
 
 ## Things to know about this setup
 
-- **20 minutes is a floor, not a promise.** Scheduled workflows drift 5–20
-  minutes when GitHub is busy. A card 35 minutes after the finish is the normal
-  worst case.
+- **30 minutes is a floor, not a promise.** The poll runs at :07 and :37, and
+  scheduled workflows drift 5–20 minutes when GitHub is busy. A card up to ~50
+  minutes after ZwiftPower publishes the result is the normal worst case.
 - **Scheduled workflows switch themselves off after 60 days without a push.**
   Silent, and the failure most likely to bite months from now. Push something,
   or re-enable it in the Actions tab.
-- **Minutes.** A 20-minute cadence is ~2,160 runs a month, billed per minute
-  rounded up — over the 2,000 free minutes of a private repo, and the overrun is
-  silent: the poller just stops. Make the repo public (there are no secrets in
-  the tree), or widen the cron to `*/30`.
+- **Minutes.** Every run is billed rounded up to a whole minute. At 30 minutes
+  that is ~1,440 a month, inside the 2,000 free on a private repo; at 20 it
+  would be ~2,160, and the overrun is silent: the poller just stops. If a run
+  ever creeps past 60 seconds it bills 2 minutes and the month no longer fits —
+  check the duration in the Actions tab after adding members.
 - **`/recheck` is asynchronous.** Discord allows three seconds per command, so it
   flags the result and the next cycle does the fetch. It says so.
 - **A cycle that errors does not fail the workflow run.** Errors go to the alerts

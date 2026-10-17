@@ -1,7 +1,7 @@
 """The poll cycle.
 
 One cycle: ask the provider what each member has finished, card anything new,
-and re-check anything still open. GitHub Actions runs one every 20 minutes
+and re-check anything still open. GitHub Actions runs one every 30 minutes
 (`zracing poll`). Five members means five light requests per cycle, issued one
 at a time.
 
