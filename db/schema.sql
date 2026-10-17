@@ -114,9 +114,11 @@ create table if not exists field_powers (
   peak_2m     integer,
   peak_5m     integer,
   peak_20m    integer,
+  category    text,  -- '' when the race had none; null on rows from before
   primary key (race_id, zwift_id)
 );
 create index if not exists field_powers_started_idx on field_powers (started_at);
+alter table field_powers add column if not exists category text;
 
 -- Poller bookkeeping that must survive between runs. Each poll cycle is a
 -- fresh process on GitHub Actions; the watchdog's dead-cycle count, each group

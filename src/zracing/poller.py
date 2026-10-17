@@ -322,12 +322,14 @@ class Poller:
 
     async def import_field(self, days: int, budget_s: float | None = None) -> int:
         """Store the field of every stored race from the last `days` (0 is all)
-        whose field is not stored yet, then rebuild the population.
+        whose field is not stored yet, or was stored before categories were,
+        then rebuild the population.
 
         One ZwiftPower request per race; a re-run skips what is stored."""
         started = time.monotonic()
         start = cutoff(days) or datetime(1970, 1, 1, tzinfo=UTC)
-        have = {p.race_id for p in await asyncio.to_thread(self.store.field_since, start)}
+        have = {p.race_id for p in await asyncio.to_thread(self.store.field_since, start)
+                if p.category is not None}
         races: dict[str, datetime | None] = {}
         for stored in await asyncio.to_thread(self.store.results_since, start):
             races.setdefault(stored.race_id, stored.result.started_at)

@@ -314,6 +314,7 @@ class SupabaseStore:
             return
         payload = [{"race_id": p.race_id, "zwift_id": p.zwift_id,
                     "started_at": _iso(p.started_at), "weight_kg": p.weight_kg,
+                    "category": p.category,
                     **{name: getattr(p, name) for name in CURVE_FIELDS}} for p in powers]
         self._db.table("field_powers").upsert(payload, on_conflict="race_id,zwift_id").execute()
 
@@ -333,6 +334,7 @@ class SupabaseStore:
                 break
         return [FieldPower(race_id=str(r["race_id"]), zwift_id=int(r["zwift_id"]),
                            started_at=_dt(r.get("started_at")), weight_kg=float(r["weight_kg"]),
+                           category=r.get("category"),
                            **{name: r.get(name) for name in CURVE_FIELDS}) for r in rows]
 
     # -- state --------------------------------------------------------------

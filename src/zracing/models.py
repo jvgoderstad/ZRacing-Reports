@@ -263,6 +263,9 @@ class FieldPower:
     peak_2m: int | None = None
     peak_5m: int | None = None
     peak_20m: int | None = None
+    category: str | None = None
+    """The rider's category in this race ("" for none); None on rows stored
+    before categories were, which the field import fetches again."""
 
 
 @dataclass(slots=True)

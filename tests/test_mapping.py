@@ -145,6 +145,7 @@ def test_any_riders_power_curve_counts_for_the_population():
     assert power is not None
     assert (power.zwift_id, power.race_id, power.weight_kg) == (7777, "9", 74.5)
     assert (power.peak_5s, power.peak_2m, power.peak_20m) == (980, 420, 291)
+    assert power.category == "B"
 
 
 def test_no_weight_no_power_or_a_flagged_file_never_counts():

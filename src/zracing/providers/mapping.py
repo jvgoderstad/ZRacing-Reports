@@ -244,6 +244,7 @@ def field_power_from_row(
         peak_2m=as_int(row.get("w120")) or None,
         peak_5m=as_int(row.get("w300")) or None,
         peak_20m=peak_20m,
+        category=category_letter(row),
     )
 
 

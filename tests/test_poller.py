@@ -693,7 +693,7 @@ class FieldProvider(FakeProvider):
 
         self.field_calls.append(race_id)
         return [FieldPower(race_id, 5000 + i, started_at, 75.0, peak_5s=700 + 10 * i,
-                           peak_20m=200 + 3 * i) for i in range(self.riders)]
+                           peak_20m=200 + 3 * i, category="B") for i in range(self.riders)]
 
 
 async def test_a_new_race_stores_its_field_and_rebuilds_the_population(store, config):
@@ -726,3 +726,14 @@ async def test_import_field_fills_in_stored_races_once(store, config, members):
     rerun = FieldProvider()
     assert await Poller(rerun, store, FakePublisher(), config).import_field(90) == 0
     assert rerun.field_calls == []
+
+
+async def test_import_field_fetches_rows_from_before_categories_again(store, config, members):
+    from zracing.models import FieldPower
+
+    store.save_result(StoredResult(result=make_result(race_id="1", started_at=past(3)),
+                                   member=members[0]))
+    store.save_field([FieldPower("1", 7, past(3), 70.0, peak_20m=250)])  # no category
+    provider = FieldProvider()
+    assert await Poller(provider, store, FakePublisher(), config).import_field(90) == 1
+    assert provider.field_calls == ["1"]

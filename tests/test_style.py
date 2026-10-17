@@ -111,3 +111,20 @@ def test_radar_spreads_percentiles_from_the_floor_to_the_edge():
     assert Duration.spread(None) == RADAR_FLOOR
     assert Duration.spread(100) == 1.0
     assert RADAR_FLOOR < Duration.spread(50) < 1.0
+
+
+def test_members_are_ranked_in_their_own_category():
+    from zracing.ratings.population import MIN_FIELD
+
+    mine = FieldPower("1", 1001, None, 75.0, peak_20m=225, category="C")  # 3.0 W/kg
+    # Four C riders below and an A field far above: top of C, bottom of the race.
+    cs = [FieldPower("1", 10 + i, None, 75.0, peak_20m=150 + 10 * i, category="C")
+          for i in range(MIN_FIELD - 1)]
+    a_field = [FieldPower("1", 100 + i, None, 75.0, peak_20m=330 + i, category="A")
+               for i in range(20)]
+    pop = build([mine, *cs, *a_field], [1001])
+    assert pop.ranks(1001).wkg["peak_20m"] == 100.0
+
+    # Too few in the category: ranked against the whole race instead.
+    pop = build([mine, *cs[:2], *a_field], [1001])
+    assert pop.ranks(1001).wkg["peak_20m"] < 15

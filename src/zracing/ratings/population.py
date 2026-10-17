@@ -1,12 +1,13 @@
 """How each member ranks against the fields of the races they rode.
 
 ZwiftPower's result page for a race carries every finisher's power curve, not
-only the members'. Each member is ranked against everyone else in each of their
-races, duration by duration, and the ranks are averaged over the window. That
-compares like with like: the same course, the same day, the same race shape. A
-flat race with no sprint holds everyone's 5s down together, which is why a
-world-standard table (Coggan's) labels every Zwift racer a diesel and race
-ranks do not.
+only the members'. Each member is ranked against the riders in their own
+category of each race, duration by duration, and the ranks are averaged over
+the window. That compares like with like: the same course, the same day, the
+same race shape, the same level. A flat race with no sprint holds everyone's 5s
+down together, which is why a world-standard table (Coggan's) labels every
+Zwift racer a diesel and race ranks do not. When a category is too small to
+rank in, the whole race is used instead.
 
 Ranking a member's best-of-many-races against everyone else's single race would
 not be fair either: most of the field appears once, and a best of several races
@@ -30,7 +31,8 @@ STATE_KEY = "population"
 MIN_RIDERS = 20
 """Fewer racers than this in all the members' races and ranks mean very little."""
 MIN_FIELD = 5
-"""A race with fewer riders at a duration than this does not count for it."""
+"""Fewer riders in the category at a duration than this and the whole race is
+used; fewer in the whole race and the race does not count for it."""
 
 
 @dataclass(slots=True)
@@ -76,7 +78,8 @@ class Population:
 
 def build(powers: Iterable[FieldPower], member_ids: Iterable[int],
           computed_at: str = "") -> Population:
-    """Each member's percentile in each race's field, averaged over their races."""
+    """Each member's percentile in their category of each race, averaged over
+    their races."""
     wanted = set(member_ids)
     by_race: dict[str, list[FieldPower]] = defaultdict(list)
     riders: set[int] = set()
@@ -94,14 +97,18 @@ def build(powers: Iterable[FieldPower], member_ids: Iterable[int],
             races[p.zwift_id] += 1
         for name in CURVE_FIELDS:
             for metric in ("wkg", "watts"):
-                values = sorted(v for p in rows if (v := _value(p, name, metric)) is not None)
-                if len(values) < MIN_FIELD:
-                    continue
                 for p in present:
                     v = _value(p, name, metric)
-                    if v is not None:
-                        below = bisect_left(values, v)
-                        sums[p.zwift_id][(metric, name)].append(100 * below / (len(values) - 1))
+                    if v is None:
+                        continue
+                    peers = [q for q in rows if p.category and q.category == p.category]
+                    values = _values(peers, name, metric)
+                    if len(values) < MIN_FIELD:
+                        values = _values(rows, name, metric)
+                    if len(values) < MIN_FIELD:
+                        continue
+                    below = bisect_left(values, v)
+                    sums[p.zwift_id][(metric, name)].append(100 * below / (len(values) - 1))
 
     members = {}
     for zwift_id, count in races.items():
@@ -111,6 +118,10 @@ def build(powers: Iterable[FieldPower], member_ids: Iterable[int],
         members[str(zwift_id)] = ranks
     return Population(riders=len(riders), races=len(by_race), members=members,
                       computed_at=computed_at)
+
+
+def _values(rows: list[FieldPower], name: str, metric: str) -> list[float]:
+    return sorted(v for p in rows if (v := _value(p, name, metric)) is not None)
 
 
 def _value(p: FieldPower, name: str, metric: str) -> float | None:
