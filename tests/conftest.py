@@ -1,19 +1,18 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 
 from zracing.config import Config
-from zracing.models import Member, RaceResult, Season, Status, StoredResult
-from zracing.seasons import season_at
+from zracing.models import Member, RaceResult, Status, StoredResult
 
 RACE_START = datetime(2026, 8, 19, 6, 30, tzinfo=UTC)
 
 
 @pytest.fixture
 def config() -> Config:
-    return Config(season_start=RACE_START - timedelta(days=7))
+    return Config()
 
 
 @pytest.fixture
@@ -22,11 +21,6 @@ def members() -> list[Member]:
         Member(discord_id=1, zwift_id=1001, display_name="jorgen"),
         Member(discord_id=2, zwift_id=1002, display_name="sondre"),
     ]
-
-
-@pytest.fixture
-def season(config) -> Season:
-    return season_at(config, RACE_START)
 
 
 def make_result(**overrides) -> RaceResult:

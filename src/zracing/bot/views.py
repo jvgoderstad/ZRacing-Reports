@@ -1,45 +1,61 @@
 """Text for the slash commands.
 
-Pure functions so the phone-sized layout can be tested without a gateway. Same
+Pure functions so the phone-sized layout can be tested without Discord. Same
 rule as the card: readable on a phone, everything long behind a scroll nobody
 wants.
 """
 
 from __future__ import annotations
 
-from zracing.bot.cards import format_gap, ordinal
-from zracing.models import HeadToHead, Season, Status, StoredResult
+from zracing.bot.cards import event_url, format_gap, group_lines, group_order
+from zracing.models import HeadToHead, Status, StoredResult
+from zracing.ratings.records import POWER_METRICS, Records
 from zracing.ratings.standings import ProfileSummary, Standing
 
 
-def standings_table(table: list[Standing], season: Season | None) -> str:
+def standings_table(table: list[Standing], series: str) -> str:
+    """One series' table: points, races, best finish."""
     if not table:
-        return "No races yet this season."
-    header = f"**{season.name}**\n" if season else ""
+        return f"No races in **{series}** yet."
     rated = any(standing.velo_gained is not None for standing in table)
     score_header = "vELO" if rated else "pts"
-    lines = [f"`{'#':<3}{'rider':<14}{score_header:>7}{'races':>7}{'clean':>7}`"]
+    lines = [f"**{series}**", f"`{'#':<3}{'rider':<14}{score_header:>6}{'races':>7}{'best':>6}`"]
     for index, standing in enumerate(table, start=1):
         # A member with no rated race yet sits at zero rather than blank: the
         # table has to stay a table.
         score = (standing.velo_gained or 0.0) if rated else standing.zp_points
+        best = f"P{standing.best_position}" if standing.best_position else "—"
         lines.append(
             f"`{index:<3}{standing.member.display_name[:13]:<14}"
-            f"{score:>7.0f}{standing.races:>7}{standing.clean:>7.2f}`"
+            f"{score:>6.0f}{standing.races:>7}{best:>6}`"
         )
-    return header + "\n".join(lines)
+    return "\n".join(lines)
+
+
+def series_overview(series: list[tuple[str, list[Standing]]], limit: int = 12) -> str:
+    """Every series the group has raced, latest first, with its leader."""
+    if not series:
+        return "No races recorded yet."
+    lines = ["**Series** — `/standings series:<name>` for the full table", ""]
+    for name, table in series[:limit]:
+        races = sum(s.races for s in table)
+        line = f"**{name}** — {races} result{'s' if races != 1 else ''}"
+        if table:
+            line += f" · leader {table[0].member.display_name} {table[0].zp_points:.0f} pts"
+        lines.append(line)
+    if len(series) > limit:
+        lines.append(f"…and {len(series) - limit} more")
+    return "\n".join(lines)
 
 
 def profile_text(summary: ProfileSummary) -> str:
     standing = summary.standing
-    head = [f"**{summary.member.display_name}**"]
-    if summary.rank:
-        head.append(f"Season {ordinal(summary.rank)} of {summary.field_size}")
-    head.append(f"Clean {standing.clean:.2f}")
-    head.append(f"{standing.races} races")
+    head = [f"**{summary.member.display_name}**", f"{standing.races} races"]
     if standing.wins:
         head.append(f"{standing.wins} win{'s' if standing.wins > 1 else ''}")
-    elif standing.best_position:
+    if standing.podiums:
+        head.append(f"{standing.podiums} podium{'s' if standing.podiums > 1 else ''}")
+    if standing.best_position and not standing.wins:
         head.append(f"best P{standing.best_position}")
 
     lines = [" · ".join(head), ""]
@@ -51,6 +67,45 @@ def profile_text(summary: ProfileSummary) -> str:
     for stored in summary.recent:
         lines.append(f"`{_recent_line(stored)}`")
     return "\n".join(lines)
+
+
+def records_text(record: Records) -> str:
+    """Bests since the rider was linked."""
+    name = record.member.display_name
+    if not record.races:
+        return f"**{name}** has no races recorded yet."
+    counted = ((record.races, "race"), (record.wins, "win"), (record.podiums, "podium"))
+    tally = " · ".join(f"{n} {noun}{'' if n == 1 else 's'}" for n, noun in counted)
+    lines = [f"**{name} — records**", tally, ""]
+    if record.best_finish:
+        best = record.best_finish
+        lines.append(f"`{'best finish':<12}P{best.value:<8.0f}{_race_label(best.stored)}`")
+    for _, label, fmt in POWER_METRICS:
+        if label in record.power:
+            best = record.power[label]
+            lines.append(f"`{label:<12}{fmt.format(best.value):<9}{_race_label(best.stored)}`")
+    return "\n".join(lines)
+
+
+def race_text(results: list[StoredResult]) -> str:
+    """Everyone in one race, as text — the group card on demand."""
+    if not results:
+        return "No member has a stored result for that race."
+    result = group_order(results)[0].result
+    when = f"{result.started_at:%d %b} · " if result.started_at else ""
+    lines = [
+        f"**{result.event_title or 'Race ' + result.race_id}**",
+        f"{when}race {result.race_id} · <{event_url(result.race_id)}>",
+        "",
+    ]
+    lines += [f"`{line.strip()}`" for line in group_lines(results)]
+    return "\n".join(lines)
+
+
+def _race_label(stored: StoredResult) -> str:
+    result = stored.result
+    when = f"{result.started_at:%d %b} " if result.started_at else ""
+    return f"{when}{(result.event_title or result.race_id)[:26].rstrip(' -:')}"
 
 
 def _recent_line(stored: StoredResult) -> str:
@@ -98,13 +153,3 @@ def help_text(commands: list[dict], poll_interval_minutes: int) -> str:
         name = f"/{command['name']} {usage}".rstrip()
         lines.append(f"`{name}` — {command['description']}")
     return "\n".join(lines)
-
-
-def season_text(season: Season | None, races: int) -> str:
-    if season is None:
-        return "Season 1 has not started yet."
-    return (
-        f"**{season.name}**\n"
-        f"{season.starts_at:%d %b} → {season.ends_at:%d %b}\n"
-        f"{season.days_remaining} days remaining · {races} races so far"
-    )

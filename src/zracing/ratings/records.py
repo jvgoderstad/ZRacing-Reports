@@ -1,0 +1,107 @@
+"""Personal bests and records, from the races this bot has seen.
+
+Only results stored here count, so "best" means best since the rider was
+linked — ZwiftPower's own power curve is not read. A DQ never counts, and nor
+does power from a result ZwiftPower flagged as a power anomaly: a PB built on a
+bad file is not one.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+from zracing.models import Flag, Member, RaceResult, Status, StoredResult
+
+# (field on RaceResult, label, format)
+POWER_METRICS: tuple[tuple[str, str, str], ...] = (
+    ("peak_20m", "20m", "{:.0f} W"),
+    ("peak_5m", "5m", "{:.0f} W"),
+    ("peak_1m", "1m", "{:.0f} W"),
+    ("wkg", "race avg", "{:.1f} W/kg"),
+)
+
+
+@dataclass(slots=True)
+class Best:
+    value: float
+    stored: StoredResult
+
+
+@dataclass(slots=True)
+class Records:
+    member: Member
+    races: int = 0
+    wins: int = 0
+    podiums: int = 0
+    best_finish: Best | None = None
+    power: dict[str, Best] = field(default_factory=dict)
+    """Keyed by label from POWER_METRICS."""
+
+
+def position(result: RaceResult) -> int | None:
+    """The placing a rider cares about: in their category, else overall."""
+    return result.position_cat or result.position_overall
+
+
+def counts(result: RaceResult) -> bool:
+    return result.status is not Status.DQ
+
+
+def power_counts(result: RaceResult) -> bool:
+    return counts(result) and Flag.POWER_ANOMALY not in result.flags
+
+
+def records(member: Member, results: Iterable[StoredResult]) -> Records:
+    record = Records(member=member)
+    for stored in results:
+        result = stored.result
+        if result.zwift_id != member.zwift_id or not counts(result):
+            continue
+        record.races += 1
+        place = position(result)
+        if place:
+            record.wins += place == 1
+            record.podiums += place <= 3
+            if record.best_finish is None or place < record.best_finish.value:
+                record.best_finish = Best(place, stored)
+        if not power_counts(result):
+            continue
+        for name, label, _ in POWER_METRICS:
+            value = getattr(result, name)
+            if value and (label not in record.power or value > record.power[label].value):
+                record.power[label] = Best(value, stored)
+    return record
+
+
+def new_pbs(stored: StoredResult, history: Iterable[StoredResult]) -> list[str]:
+    """What this result beat, as card-ready text: ["5m 348 W (was 331 W)"].
+
+    Compared against the same rider's earlier races only, and only once there
+    is an earlier race carrying that number — otherwise every first card would
+    be a wall of PBs.
+    """
+    result = stored.result
+    if not power_counts(result):
+        return []
+    earlier = [
+        other.result
+        for other in history
+        if other.result.zwift_id == result.zwift_id
+        and other.race_id != stored.race_id
+        and power_counts(other.result)
+        and _before(other.result, result)
+    ]
+    found = []
+    for name, label, fmt in POWER_METRICS:
+        value = getattr(result, name)
+        previous = [getattr(other, name) for other in earlier if getattr(other, name)]
+        if value and previous and value > max(previous):
+            found.append(f"{label} {fmt.format(value)} (was {fmt.format(max(previous))})")
+    return found
+
+
+def _before(a: RaceResult, b: RaceResult) -> bool:
+    if a.started_at is None or b.started_at is None:
+        return True
+    return a.started_at < b.started_at

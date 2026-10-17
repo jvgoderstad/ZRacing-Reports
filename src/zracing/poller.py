@@ -17,22 +17,28 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from zracing.bot.cards import Card, render_card
+from zracing.bot.cards import Card, render_card, render_group_card
 from zracing.config import Config, utcnow
+from zracing.digest import build_digest
 from zracing.models import Member, RaceDetection, RaceResult, StoredResult
 from zracing.providers.base import ResultsProvider
-from zracing.ratings.standings import profile_summary
+from zracing.ratings.records import new_pbs
 from zracing.revision import apply_revision, is_due
-from zracing.seasons import current_season
 from zracing.storage.base import Store
 
 log = logging.getLogger(__name__)
 
 WATCHDOG_KEY = "watchdog"
+DIGEST_KEY = "digest"
+
+
+def group_key(race_id: str) -> str:
+    """Where a race's group card message id is kept."""
+    return f"group:{race_id}"
 
 
 class Publisher(Protocol):
@@ -52,7 +58,10 @@ class CycleReport:
     rechecked: int = 0
     edited: int = 0
     finalised: int = 0
+    group_cards: int = 0
     errors: int = 0
+    touched: set[str] = field(default_factory=set)
+    """Races whose member cards were posted or edited this cycle."""
 
     @property
     def empty(self) -> bool:
@@ -84,11 +93,14 @@ class Poller:
 
         await self._detect_and_post(members, report)
         await self._recheck_open(report, since=started_at)
+        await self._group_cards(report)
         await self._watchdog(report, members)
+        await self._digest(members)
         log.info(
-            "cycle: %d detections, %d posted, %d rechecked, %d edited, %d final, %d errors",
+            "cycle: %d detections, %d posted, %d rechecked, %d edited, %d final, "
+            "%d group, %d errors",
             report.detections, report.posted, report.rechecked,
-            report.edited, report.finalised, report.errors,
+            report.edited, report.finalised, report.group_cards, report.errors,
         )
         return report
 
@@ -150,6 +162,7 @@ class Poller:
         stored = replace(stored, discord_message_id=message_id, posted_at=utcnow())
         await asyncio.to_thread(self.store.save_result, stored)
         report.posted += 1
+        report.touched.add(stored.race_id)
         return stored
 
     async def _recheck_open(self, report: CycleReport, since: datetime) -> None:
@@ -189,6 +202,7 @@ class Poller:
             card = await self._render(updated)
             await self.publisher.edit_card(updated.discord_message_id, card)
             report.edited += 1
+            report.touched.add(updated.race_id)
 
         if updated.result.is_final:
             report.finalised += 1
@@ -198,19 +212,62 @@ class Poller:
     # -- card assembly --------------------------------------------------------
 
     async def _render(self, stored: StoredResult) -> Card:
-        members = await asyncio.to_thread(self.store.list_members)
-        season = current_season(self.config)
         others = await asyncio.to_thread(self.store.results_for_race, stored.race_id)
         history = await asyncio.to_thread(self.store.all_results)
-        # The result being carded may not be saved yet, and if it is, this copy
-        # is the fresher one.
-        history = [
-            other
-            for other in history
-            if (other.race_id, other.result.zwift_id) != (stored.race_id, stored.result.zwift_id)
-        ] + [stored]
-        summary = profile_summary(stored.member, members, history, season, self.config)
-        return render_card(stored, others=others, summary=summary)
+        return render_card(stored, others=others, pbs=new_pbs(stored, history))
+
+    # -- group cards ----------------------------------------------------------
+
+    async def _group_cards(self, report: CycleReport) -> None:
+        """One extra card per race that two or more members rode.
+
+        Posted when the second member's result lands, and patched whenever any
+        member's card in that race changes — same rule as the member cards:
+        never a second group card for one race.
+        """
+        for race_id in sorted(report.touched):
+            try:
+                results = await asyncio.to_thread(self.store.results_for_race, race_id)
+                if len(results) < 2:
+                    continue
+                card = render_group_card(results)
+                key = group_key(race_id)
+                state = await asyncio.to_thread(self.store.get_state, key)
+                if state.get("message_id"):
+                    await self.publisher.edit_card(int(state["message_id"]), card)
+                else:
+                    message_id = await self.publisher.post_card(card)
+                    if message_id is not None:
+                        await asyncio.to_thread(
+                            self.store.set_state, key, {"message_id": message_id}
+                        )
+                report.group_cards += 1
+            except Exception:
+                report.errors += 1
+                log.exception("group card failed for race %s", race_id)
+
+    # -- weekly digest --------------------------------------------------------
+
+    async def _digest(self, members: list[Member]) -> None:
+        """Post last week's recap, once, on the first cycle it is due."""
+        now = utcnow()
+        day, hour = self.config.digest_weekday, self.config.digest_hour
+        if day < 0 or now.weekday() != day or now.hour < hour:
+            return
+        week = f"{now:%G-W%V}"
+        try:
+            state = await asyncio.to_thread(self.store.get_state, DIGEST_KEY)
+            if state.get("week") == week:
+                return
+            history = await asyncio.to_thread(self.store.all_results)
+            card = build_digest(members, history, now)
+            if card is not None:
+                await self.publisher.post_card(card)
+            await asyncio.to_thread(self.store.set_state, DIGEST_KEY, {"week": week})
+        except Exception:
+            # Not a ZwiftPower failure, so not the watchdog's business; the next
+            # cycle simply tries again.
+            log.exception("weekly digest failed")
 
     # -- watchdog -------------------------------------------------------------
 

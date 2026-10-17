@@ -69,28 +69,18 @@ class Config:
     max_backoff_s: float = 900.0
     backfill_window_hours: int = 48
     """How far back a race may be and still get a card. Stops a fresh link from
-    dumping a season of history into the channel."""
+    dumping a rider's whole history into the channel."""
 
     # --- revision ------------------------------------------------------------
     recheck_offsets_hours: tuple[float, ...] = (2.0, 8.0, 24.0)
     final_after_hours: float = 24.0
 
-    # --- seasons -------------------------------------------------------------
-    season_start: datetime = datetime(2026, 8, 20, tzinfo=UTC)
-    """Season 1 starts here; every later season follows on with no gap."""
-    season_weeks: int = 6
-
-    # --- ratings -------------------------------------------------------------
-    clean_start: float = 5.0
-    clean_max: float = 10.0
-    clean_min: float = 0.0
-    clean_gain: float = 0.08
-    """Per clean finish. Slow by design — a season should move it, a race shouldn't."""
-    clean_penalty_flagged: float = 0.75
-    clean_penalty_dq: float = 1.50
-    clean_exempt_missing_hr: bool = True
-    """A dead strap is not a moral failing, so by default a missing-HR flag is
-    shown on the card but does not touch Clean."""
+    # --- weekly digest -------------------------------------------------------
+    digest_weekday: int = 0
+    """When the weekly summary posts: 0 is Monday. Set DIGEST_WEEKDAY=-1 to turn
+    it off."""
+    digest_hour: int = 7
+    """UTC hour from which the poll cycle posts it — the first cycle after."""
 
     @classmethod
     def from_env(cls) -> Config:
@@ -108,10 +98,6 @@ class Config:
     @property
     def final_after(self) -> timedelta:
         return timedelta(hours=self.final_after_hours)
-
-    @property
-    def season_length(self) -> timedelta:
-        return timedelta(weeks=self.season_weeks)
 
     def missing(self, *names: str) -> list[str]:
         """The env var names, of those given, that are not set."""

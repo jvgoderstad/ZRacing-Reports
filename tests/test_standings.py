@@ -5,58 +5,49 @@ from zracing.models import Flag, Status
 from zracing.ratings.standings import beat_line, head_to_head, profile_summary, standings
 
 
-def test_phase_one_ranks_on_zwiftpower_points(members, season, config):
+def test_phase_one_ranks_on_zwiftpower_points(members):
     results = [
         make_stored(members[0], race_id="1", zp_points=18.0),
         make_stored(members[0], race_id="2", zp_points=12.0),
         make_stored(members[1], race_id="1", zwift_id=1002, zp_points=25.0),
     ]
-    table = standings(members, results, season, config)
+    table = standings(members, results)
     assert [s.member.display_name for s in table] == ["jorgen", "sondre"]
     assert table[0].zp_points == 30.0
     assert table[0].races == 2
 
 
-def test_phase_two_ranks_on_velo_gained(members, season, config):
+def test_phase_two_ranks_on_velo_gained(members):
     """One branch, right here, and nothing else moves."""
     results = [
         make_stored(members[0], race_id="1", zp_points=99.0, velo_delta=3.0),
         make_stored(members[1], race_id="1", zwift_id=1002, zp_points=1.0, velo_delta=40.0),
     ]
-    table = standings(members, results, season, config)
+    table = standings(members, results)
     assert [s.member.display_name for s in table] == ["sondre", "jorgen"]
     assert table[0].velo_gained == 40.0
 
 
-def test_races_outside_the_season_do_not_count(members, season, config):
-    from datetime import timedelta
+def test_only_members_who_rode_are_in_the_table(members):
+    table = standings(members, [make_stored(members[0], zp_points=18.0)])
+    assert [s.member.display_name for s in table] == ["jorgen"]
 
-    from tests.conftest import RACE_START
 
+def test_points_tie_goes_to_the_better_finish(members):
     results = [
-        make_stored(members[0], race_id="1", zp_points=18.0),
-        make_stored(
-            members[0], race_id="old", zp_points=999.0, started_at=RACE_START - timedelta(days=30)
-        ),
+        make_stored(members[0], race_id="1", zp_points=10.0, position_cat=5),
+        make_stored(members[1], race_id="1", zwift_id=1002, zp_points=10.0, position_cat=2),
     ]
-    table = standings(members, results, season, config)
-    assert table[0].zp_points == 18.0
-    assert table[0].races == 1
+    assert standings(members, results)[0].member.display_name == "sondre"
 
 
-def test_a_dq_scores_nothing(members, season, config):
+def test_a_dq_scores_nothing(members):
     results = [
         make_stored(
             members[0], race_id="1", zp_points=18.0, status=Status.DQ, flags=(Flag.DISQUALIFIED,)
         )
     ]
-    table = standings(members, results, season, config)
-    dqd = next(s for s in table if s.member.display_name == "jorgen")
-    assert dqd.zp_points == 0.0
-    assert dqd.races == 0
-    assert dqd.clean < 5.0
-    # ...and a clean rider with no races outranks one who was disqualified.
-    assert table[0].member.display_name == "sondre"
+    assert standings(members, results) == []
 
 
 def test_head_to_head_only_counts_shared_races(members):
@@ -80,9 +71,9 @@ def test_beat_line_picks_the_nearest_member(members):
     assert beat_line(mine.result, [mine]) is None
 
 
-def test_profile_summary_reports_rank_and_last_five(members, season, config):
+def test_profile_summary_is_the_whole_record_and_last_five(members):
     results = [make_stored(members[0], race_id=str(i), zp_points=1.0) for i in range(7)]
-    summary = profile_summary(members[0], members, results, season, config)
-    assert summary.rank == 1
+    results.append(make_stored(members[1], race_id="x", zwift_id=1002))
+    summary = profile_summary(members[0], results)
     assert len(summary.recent) == 5
     assert summary.standing.races == 7

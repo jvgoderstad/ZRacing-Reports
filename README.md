@@ -14,8 +14,10 @@ of fifty thousand.
     268 W · 3.6 W/kg · NP 281
     20m 291 W  ·  5m 348 W  ·  1m 512 W
 
-    Beat @sondre by 4s  ·  Season: 3rd, 11 races
-    ⚠︎ provisional
+    🔥 PB  5m 348 W (was 331 W)
+
+    Beat @sondre by 4s
+    ⚠︎ provisional · race 4488123
 ```
 
 Races only. No live data, no training metrics, no onboarding flow, and no custom
@@ -151,12 +153,29 @@ see what the bot would post.
 | Command | Does |
 |---|---|
 | `/link <zwift-id> [@member]` | Map a Discord user to a Zwift rider — yourself, or with `member`, someone else (needs Manage Server) |
-| `/profile [@member]` | Season record, Clean, last 5 races |
+| `/profile [@member]` | All-time record and last 5 races |
+| `/records [@member]` | Personal bests: best finish, 20m/5m/1m power, race W/kg |
 | `/h2h @member` | Head-to-head record |
-| `/standings` | Season table |
-| `/season` | Current season status, days remaining |
-| `/recheck <race>` | Queue a re-poll for the next cycle |
+| `/standings [series]` | One series' table, or every series and its leader — start typing to pick |
+| `/race <race>` | Every member in one race, in finishing order |
+| `/recheck <race>` | Queue a re-poll of one of your races for the next cycle |
 | `/help` | What the bot does, and every command — only you see it |
+
+`/standings`, `/race` and `/recheck` suggest matches as you type. Every card's
+footer shows its race id, and its title links to the race on ZwiftPower.
+
+## What gets posted
+
+- **A card per finish**, as soon as ZwiftPower has the result — see below.
+- **A group card** when two or more members rode the same race: everyone in
+  finishing order, with gaps. Posted when the second result lands and patched
+  in place like the member cards.
+- **🔥 PB** on a card when it beats that rider's best 20m, 5m or 1m power or
+  race W/kg from earlier races. Only races the bot has stored count, and power
+  ZwiftPower flagged as an anomaly never does.
+- **A weekly recap** every Monday (`DIGEST_WEEKDAY`, 0–6, or -1 to turn it off)
+  from 07:00 UTC (`DIGEST_HOUR`): races per rider, wins, podiums, PBs, races
+  ridden together. Built from stored results; it costs ZwiftPower nothing.
 
 ## Result revision
 
@@ -170,26 +189,23 @@ never a second card for the same race.** A member who was in the field and is no
 longer in it is read as a DQ, and the card says so. Results go final at 24h, or
 as soon as a DQ has held through a second check.
 
-## Clean
+## Series
 
-Clean is the Safety Rating analogue, and it is ours — nothing else provides it.
-Starts at 5.00, rises 0.08 per finish with no flags, drops 0.75 for a power
-anomaly or a category enforcement and 1.50 for a DQ. A disciplined rider can
-outrank a stronger sloppy one.
+ZwiftPower has no idea which races belong together, so the bot works it out
+from the event name: it cuts off the round number, the division or category and
+the start time, and races with what is left in common form a series.
 
-It is recomputed from history on every read rather than nudged in place, because
-results are revised for a day after the finish: a rider who gains 0.08 at 20:05
-and is disqualified at 23:00 has to end up where a DQ leaves them.
+```
+NCF eCUP 26/27 - Sesong 1 - Runde 1 - Sc - H     ->  NCF eCUP 26/27 - Sesong 1
+Zwift Racing League 26/27: Fast & Fresh : Open…  ->  Zwift Racing League 26/27: Fast & Fresh
+Tour de Zwift Stage 3: Watopia                   ->  Tour de Zwift
+PACK 1.5 Weekly Wind Down                        ->  PACK 1.5 Weekly Wind Down
+```
 
-Missing HR is exempt by default — a dead strap is not a moral failing. The flag
-still shows on the card. Set `CLEAN_EXEMPT_MISSING_HR=false` to score it.
-
-## Seasons
-
-Computed, not stored. Season 1 started on `SEASON_START` (20 Aug 2026) and each
-season runs `SEASON_WEEKS` (6) straight into the next, so there is nothing to
-seed and nothing to roll over. Standings count ZwiftPower points within the
-season; Clean carries across.
+A recurring weekly race is its own series. Tables rank on ZwiftPower points,
+ties going to the better best finish. The rules are heuristics in
+`src/zracing/series.py`, each with a test beside it, so a series it splits or
+merges wrongly is a one-line fix.
 
 ## Coverage, and what this cannot see
 
@@ -217,9 +233,10 @@ exactly like a quiet week. It says once, and says again when it recovers.
 | `zracing/providers/mapping.py` | ZwiftPower's JSON in our shapes, pure and tested |
 | `zracing/poller.py` | one cycle, and the silent-failure watchdog |
 | `zracing/revision.py` | the +2h/+8h/+24h re-check schedule and PATCH decision |
-| `zracing/seasons.py` | season windows from `SEASON_START` |
-| `zracing/ratings/` | Clean, season table, profile, head-to-head |
-| `zracing/bot/cards.py` | the card, rendered without needing Discord |
+| `zracing/series.py` | which races form a series, from the event name |
+| `zracing/digest.py` | the Monday recap |
+| `zracing/ratings/` | series tables, profile, head-to-head, personal bests |
+| `zracing/bot/cards.py` | member, group and recap cards, rendered without Discord |
 | `zracing/bot/webhook.py` | posting and patching cards |
 | `zracing/bot/handlers.py` | the slash commands |
 | `zracing/interactions.py` | Discord HTTP interactions: verify, dispatch |
