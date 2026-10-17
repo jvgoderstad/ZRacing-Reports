@@ -45,6 +45,13 @@ create table if not exists results (
   peak_20m           integer,
   peak_5m            integer,
   peak_1m            integer,
+  peak_5s            integer,
+  peak_15s           integer,
+  peak_30s           integer,
+  peak_2m            integer,
+  avg_hr             integer,
+  max_hr             integer,
+  weight_kg          numeric,
 
   zp_points          numeric,
   velo_before        numeric,
@@ -73,6 +80,16 @@ create index if not exists results_open_idx on results (is_final, last_checked_a
   where is_final = false;
 create index if not exists results_requested_idx on results (recheck_requested)
   where recheck_requested;
+
+-- Added after the first release; create table above already has them, these
+-- bring an older project up to date. Safe to re-run.
+alter table results add column if not exists peak_5s   integer;
+alter table results add column if not exists peak_15s  integer;
+alter table results add column if not exists peak_30s  integer;
+alter table results add column if not exists peak_2m   integer;
+alter table results add column if not exists avg_hr    integer;
+alter table results add column if not exists max_hr    integer;
+alter table results add column if not exists weight_kg numeric;
 
 -- Poller bookkeeping that must survive between runs. Each poll cycle is a
 -- fresh process on GitHub Actions; the watchdog's dead-cycle count, each group

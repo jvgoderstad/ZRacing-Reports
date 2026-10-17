@@ -51,6 +51,10 @@ class Config:
     discord_guild_id: str = ""
     """Both only used by `zracing register` and `zracing doctor`."""
 
+    public_url: str = "https://z-racing-reports.vercel.app"
+    """Where the Vercel deployment lives. Cards and command replies embed images
+    from `<public_url>/api/image`; empty falls back to text-only cards."""
+
     # --- storage -------------------------------------------------------------
     supabase_url: str = ""
     supabase_key: str = ""

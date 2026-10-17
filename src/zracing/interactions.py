@@ -93,6 +93,8 @@ def _can_manage(payload: dict[str, Any]) -> bool:
 
 def _message(reply: Reply) -> dict[str, Any]:
     data: dict[str, Any] = {"content": reply.content, "allowed_mentions": {"parse": []}}
+    if reply.embeds:
+        data["embeds"] = reply.embeds
     if reply.ephemeral:
         data["flags"] = EPHEMERAL
     return {"type": CHANNEL_MESSAGE_WITH_SOURCE, "data": data}

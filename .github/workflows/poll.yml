@@ -20,6 +20,10 @@ on:
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
+    inputs:
+      refresh_days:
+        description: "Instead of polling, re-fetch stored races from the last N days to fill in newer data fields (leave empty to poll)"
+        required: false
 
 # Never let a slow cycle overlap the next one: two pollers running at once would
 # both see the same race as new.
@@ -68,4 +72,10 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           RESULTS_WEBHOOK_URL: ${{ secrets.RESULTS_WEBHOOK_URL }}
           ALERTS_WEBHOOK_URL: ${{ secrets.ALERTS_WEBHOOK_URL }}
-        run: zracing poll
+          REFRESH_DAYS: ${{ inputs.refresh_days }}
+        run: |
+          if [ -n "$REFRESH_DAYS" ]; then
+            zracing refresh --days "$REFRESH_DAYS"
+          else
+            zracing poll
+          fi

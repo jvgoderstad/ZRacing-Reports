@@ -1,0 +1,94 @@
+"""The image cards render, at sensible sizes, from full and sparse data."""
+
+from __future__ import annotations
+
+import io
+from dataclasses import replace
+
+import pytest
+from PIL import Image
+
+from tests.conftest import make_stored
+from zracing.bot.cards import DigestRow
+from zracing.models import Flag, Status
+from zracing.ratings.records import records
+from zracing.ratings.standings import standings
+from zracing.render import images
+from zracing.render.service import NotFound, image_url, render, version
+from zracing.storage.memory import MemoryStore
+
+
+def size(png: bytes) -> tuple[int, int]:
+    image = Image.open(io.BytesIO(png))
+    assert image.format == "PNG"
+    return image.size
+
+
+@pytest.fixture
+def race(members):
+    mine = make_stored(members[0])
+    theirs = make_stored(members[1], zwift_id=1002, finish_time_s=3016.0, position_cat=6)
+    return mine, [mine, theirs]
+
+
+def test_race_card(race):
+    mine, others = race
+    width, height = size(images.race_card(mine, others, others))
+    assert width == 1000 and 900 < height < 2000
+
+
+def test_race_card_survives_a_sparse_dq(members):
+    bare = make_stored(members[0], status=Status.DQ, flags=(Flag.DISQUALIFIED,), event_title="",
+                       route=None, distance_km=None, avg_power=None, wkg=None, np=None,
+                       peak_5s=None, peak_15s=None, peak_30s=None, peak_1m=None, peak_2m=None,
+                       peak_5m=None, peak_20m=None, avg_hr=None, max_hr=None, weight_kg=None,
+                       finish_time_s=None, gap_to_winner_s=None)
+    assert size(images.race_card(bare, [bare], [bare]))[0] == 1000
+
+
+def test_group_profile_records_standings_and_digest(members, race):
+    from datetime import UTC, datetime
+
+    mine, others = race
+    assert size(images.group_card(others))[0] == 1000
+    assert size(images.profile_card(members[0], others))[0] == 1000
+    assert size(images.profile_card(members[0], []))[0] == 1000
+    assert size(images.records_card(records(members[0], others), others))[0] == 1000
+    assert size(images.standings_card("Series", standings(members, others), 1))[0] == 1000
+    assert size(images.standings_card("Empty", [], 0))[0] == 1000
+    week = datetime(2026, 10, 12, tzinfo=UTC)
+    rows = [DigestRow("jorgen", 2, 30.0, 4)]
+    assert size(images.digest_card(week, week, rows, wins=["a"], podiums=[], pbs=["b"] * 9,
+                                   group_races=1))[0] == 1000
+
+
+def test_a_long_name_is_truncated_not_overflowing(members):
+    long = replace(members[0], display_name="A" * 120)
+    stored = make_stored(long, event_title="B" * 300)
+    assert size(images.race_card(stored, [stored], [stored]))[0] == 1000
+
+
+def test_service_renders_from_the_store(members, race):
+    mine, others = race
+    store = MemoryStore(members=members)
+    for stored in others:
+        store.save_result(stored)
+    assert size(render("result", {"race": "4488123", "rider": "1001"}, store))[0] == 1000
+    assert size(render("group", {"race": "4488123"}, store))[0] == 1000
+    assert size(render("profile", {"rider": "1001"}, store))[0] == 1000
+    assert size(render("standings", {"series": "ZHR Morning Race"}, store))[0] == 1000
+    assert size(render("ping", {}, None))[0] == 200
+    with pytest.raises(NotFound):
+        render("result", {"race": "999", "rider": "1001"}, store)
+    with pytest.raises(ValueError):
+        render("nonsense", {}, store)
+
+
+def test_image_urls_carry_a_version(config):
+    from zracing.config import Config
+
+    assert image_url(config, "profile", "x", rider=1) is None  # no public URL configured
+    public = Config(public_url="https://z.example/")
+    url = image_url(public, "result", version("a"), race=1, rider=2)
+    assert url == f"https://z.example/api/image?kind=result&race=1&rider=2&v={version('a')}"
+    assert version("a") != version("b")

@@ -102,6 +102,13 @@ class RaceResult:
     peak_20m: int | None = None
     peak_5m: int | None = None
     peak_1m: int | None = None
+    peak_5s: int | None = None
+    peak_15s: int | None = None
+    peak_30s: int | None = None
+    peak_2m: int | None = None
+    avg_hr: int | None = None
+    max_hr: int | None = None
+    weight_kg: float | None = None
 
     # Scoring
     zp_points: float | None = None
@@ -190,6 +197,13 @@ SOURCE_FIELDS: dict[str, tuple[str, ...]] = {
         "peak_20m",
         "peak_5m",
         "peak_1m",
+        "peak_5s",
+        "peak_15s",
+        "peak_30s",
+        "peak_2m",
+        "avg_hr",
+        "max_hr",
+        "weight_kg",
         "zp_points",
         "flags",
         "extra_flags",

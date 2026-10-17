@@ -31,6 +31,7 @@ No hardware, nothing to keep switched on — four free services:
 GitHub Actions    zracing poll, every 30 minutes: detect, card, re-check, patch
 Discord webhook   how cards get posted and later patched in place
 Vercel            api/interactions.py: the slash commands
+                  api/image.py: the card images, drawn on request
 Supabase          all state
 ```
 
@@ -168,12 +169,21 @@ footer shows its race id, and its title links to the race on ZwiftPower.
 
 ## What gets posted
 
+Cards, group cards, the weekly recap and the `/profile`, `/records`,
+`/standings <series>` and `/race` replies are **images**: a dark card with the
+event, performance and power panels, a power curve against the rider's best
+before, and finish and W/kg trends on the profile. Discord fetches each image
+from `api/image.py` on Vercel, which draws it from Supabase on request — nothing
+is uploaded or stored. Each image URL carries a hash of what it shows, so a
+revised result gets a fresh image and an unchanged one comes from Discord's
+cache. With `PUBLIC_URL` empty the bot falls back to text cards.
+
 - **A card per finish**, as soon as ZwiftPower has the result — see below.
 - **A group card** when two or more members rode the same race: everyone in
   finishing order, with gaps. Posted when the second result lands and patched
   in place like the member cards.
-- **🔥 PB** on a card when it beats that rider's best 20m, 5m or 1m power or
-  race W/kg from earlier races. Only races the bot has stored count, and power
+- **PB** marks on a card when it beats that rider's best power at any point on
+  the curve (5s to 20m) or race W/kg from earlier races. Only races the bot has stored count, and power
   ZwiftPower flagged as an anomaly never does.
 - **A weekly recap** every Monday (`DIGEST_WEEKDAY`, 0–6, or -1 to turn it off)
   from 07:00 UTC (`DIGEST_HOUR`): races per rider, wins, podiums, PBs, races
@@ -224,6 +234,10 @@ merges wrongly is a one-line fix.
   with from day one. One ZwiftPower request per race, once; that first poll
   takes longer than a minute and bills accordingly. Set `HISTORY_DAYS=0` to
   skip it.
+- Results stored before a new field existed (the full power curve, heart rate
+  and weight came with the image cards) can be filled in by running the **poll**
+  workflow by hand with `refresh_days` set, e.g. 90. It re-reads those races
+  from ZwiftPower — one request per race, no cards posted or changed.
 
 If two cycles in a row fail for everybody, the poller posts to the alerts
 channel rather than failing silently — the failure mode that otherwise looks
@@ -233,7 +247,7 @@ exactly like a quiet week. It says once, and says again when it recovers.
 
 | Module | Does |
 |---|---|
-| `zracing/app.py` | the `zracing` command: `doctor`, `register`, `poll`, `dry-run` |
+| `zracing/app.py` | the `zracing` command: `doctor`, `register`, `poll`, `refresh`, `dry-run` |
 | `zracing/doctor.py` | the setup check |
 | `zracing/discord_app.py` | slash command definitions, registration |
 | `zracing/providers/base.py` | `ResultsProvider` — the phase boundary |
@@ -245,12 +259,14 @@ exactly like a quiet week. It says once, and says again when it recovers.
 | `zracing/digest.py` | the Monday recap |
 | `zracing/ratings/` | series tables, profile, head-to-head, personal bests |
 | `zracing/bot/cards.py` | member, group and recap cards, rendered without Discord |
+| `zracing/render/` | the image cards: drawing primitives, designs, and the URL scheme |
 | `zracing/bot/webhook.py` | posting and patching cards |
 | `zracing/bot/handlers.py` | the slash commands |
 | `zracing/interactions.py` | Discord HTTP interactions: verify, dispatch |
 | `zracing/storage/` | Supabase in production, in-memory for tests and `dry-run` |
 | `zracing/keyring_env.py` | lets `zpdatafetch` read credentials from the environment |
-| `api/interactions.py` | the Vercel function |
+| `api/interactions.py` | the Vercel function for slash commands |
+| `api/image.py` | the Vercel function that draws card images |
 
 Everything reaches ZwiftPower through
 [`zpdatafetch`](https://github.com/puckdoug/zpdatafetch). There is no scraping

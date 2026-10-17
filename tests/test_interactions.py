@@ -362,3 +362,40 @@ def test_recheck_accepts_a_typed_name(commands):
     response = dispatch(interaction("recheck", [{"name": "race", "value": "morning"}]), handlers)
     assert "queued" in text(response)
     assert store.get_result("4488123", 1001).recheck_requested
+
+
+# -- image replies ----------------------------------------------------------------
+
+
+@pytest.fixture
+def imaged(members):
+    from zracing.config import Config
+
+    store = MemoryStore(members=members)
+    store.save_result(make_stored(members[0]))
+    return Commands(store, Config(public_url="https://z.example")), store
+
+
+def test_profile_replies_with_an_image_when_there_is_a_public_url(imaged):
+    handlers, _ = imaged
+    data = dispatch(interaction("profile"), handlers)["data"]
+    assert data["content"] == ""
+    embed = data["embeds"][0]
+    assert embed["title"] == "jorgen — race history"
+    assert embed["image"]["url"].startswith("https://z.example/api/image?kind=profile&rider=1001&v=")
+
+
+def test_the_image_url_changes_when_the_data_does(imaged, members):
+    handlers, store = imaged
+    first = dispatch(interaction("records"), handlers)["data"]["embeds"][0]["image"]["url"]
+    store.save_result(make_stored(members[0], race_id="2", peak_5m=400))
+    second = dispatch(interaction("records"), handlers)["data"]["embeds"][0]["image"]["url"]
+    assert first != second
+
+
+def test_race_image_links_to_zwiftpower(imaged):
+    handlers, _ = imaged
+    embed = dispatch(interaction("race", [{"name": "race", "value": "4488123"}]), handlers)[
+        "data"]["embeds"][0]
+    assert "kind=group&race=4488123" in embed["image"]["url"]
+    assert embed["url"] == "https://zwiftpower.com/events.php?zid=4488123"

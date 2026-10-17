@@ -1,0 +1,97 @@
+"""Images on demand: URLs for the bot to put in embeds, and the renderer behind them.
+
+Discord shows an embed image by fetching its URL, so the cards and command
+replies point at `api/image.py` on Vercel, which renders from Supabase on
+request. Nothing is uploaded or stored.
+
+Discord caches an image by its URL for good, so every URL carries `v`, a short
+hash of what the image shows: a revised result gets a new URL and a fresh
+image; an unchanged one keeps hitting the cache.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import urlencode
+
+from zracing.config import Config
+from zracing.storage.base import Store
+
+KINDS = ("result", "group", "profile", "records", "standings", "digest", "ping")
+
+
+def version(*parts: object) -> str:
+    """A short, stable fingerprint of what an image shows."""
+    return hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:10]
+
+
+def image_url(config: Config, kind: str, v: str, **params: Any) -> str | None:
+    """Where Discord fetches this image, or None when no public URL is set."""
+    if not config.public_url:
+        return None
+    query = urlencode({"kind": kind, **{k: str(val) for k, val in params.items()}, "v": v})
+    return f"{config.public_url.rstrip('/')}/api/image?{query}"
+
+
+class NotFound(Exception):
+    """Nothing to draw for these parameters."""
+
+
+def render(kind: str, params: dict[str, str], store: Store) -> bytes:
+    """Render one image from stored data. Raises NotFound or ValueError."""
+    from zracing.render import images
+
+    if kind == "ping":
+        return images.ping()
+    if kind not in KINDS:
+        raise ValueError(f"unknown kind {kind!r}")
+
+    if kind == "result":
+        race, rider = params["race"], int(params["rider"])
+        stored = store.get_result(race, rider)
+        if stored is None:
+            raise NotFound
+        return images.race_card(stored, store.results_for_race(race), store.all_results())
+
+    if kind == "group":
+        results = store.results_for_race(params["race"])
+        if not results:
+            raise NotFound
+        return images.group_card(results)
+
+    if kind in ("profile", "records"):
+        member = store.get_member_by_zwift_id(int(params["rider"]))
+        if member is None:
+            raise NotFound
+        history = store.all_results()
+        if kind == "profile":
+            return images.profile_card(member, history)
+        from zracing.ratings.records import records
+
+        return images.records_card(records(member, history), history)
+
+    if kind == "standings":
+        from zracing.ratings.standings import standings
+        from zracing.series import by_series
+
+        name = params["series"]
+        groups = by_series(store.all_results())
+        if name not in groups:
+            raise NotFound
+        results = groups[name]
+        races = len({s.race_id for s in results})
+        return images.standings_card(name, standings(store.list_members(), results), races)
+
+    # digest
+    from zracing.digest import digest_data
+
+    end = datetime.fromisoformat(params["end"]).replace(tzinfo=UTC)
+    digest = digest_data(store.list_members(), store.all_results(), end)
+    if digest is None:
+        raise NotFound
+    return images.digest_card(
+        digest.start, digest.last_day, digest.rows, wins=digest.wins,
+        podiums=digest.podiums, pbs=digest.pbs, group_races=digest.group_races,
+    )

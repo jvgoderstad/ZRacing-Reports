@@ -9,6 +9,7 @@
     zracing register [--endpoint URL]  register the slash commands (and set the
                                        interactions endpoint URL)
     zracing poll                       run one poll cycle, then exit
+    zracing refresh [--days 90]        re-fetch stored races to fill in newer fields
     zracing dry-run ZWIFT_ID...        poll these riders and print the cards;
                                        needs ZwiftPower credentials and nothing else
 
@@ -102,6 +103,26 @@ async def poll(config: Config) -> int:
     return 0
 
 
+async def refresh(config: Config, days: int) -> int:
+    """Backfill new result fields on races already stored. No cards change."""
+    from zracing import keyring_env
+    from zracing.bot.webhook import WebhookPublisher
+    from zracing.poller import Poller
+    from zracing.providers.zwiftpower import ZwiftPowerProvider
+    from zracing.storage.supabase_store import SupabaseStore
+
+    _require(
+        config, "results_webhook_url", "supabase_url", "supabase_key",
+        "zwiftpower_username", "zwiftpower_password",
+    )
+    keyring_env.install()
+    store = SupabaseStore.connect(config.supabase_url, config.supabase_key)
+    publisher = WebhookPublisher(config.results_webhook_url, config.alerts_webhook_url)
+    count = await Poller(ZwiftPowerProvider(config), store, publisher, config).refresh(days)
+    print(f"refreshed {count} stored results")
+    return 0
+
+
 async def dry_run(config: Config, zwift_ids: list[int]) -> int:
     from zracing import keyring_env
     from zracing.models import Member
@@ -160,6 +181,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("poll", help="run one poll cycle against Supabase, posting via webhook")
 
+    p = sub.add_parser("refresh", help="re-fetch stored races to fill in newer data fields")
+    p.add_argument("--days", type=int, default=90)
+
     p = sub.add_parser("dry-run", help="poll riders once and print the cards")
     p.add_argument("zwift_ids", nargs="+", type=int, metavar="ZWIFT_ID")
 
@@ -180,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
         return register(config, args.endpoint)
     if args.command == "poll":
         return asyncio.run(poll(config))
+    if args.command == "refresh":
+        return asyncio.run(refresh(config, args.days))
     return asyncio.run(dry_run(config, args.zwift_ids))
 
 

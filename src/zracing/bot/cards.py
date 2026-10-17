@@ -51,6 +51,11 @@ class Card:
     footer: str = ""
     colour: int = 0x9AA0A6
     url: str = ""
+    image_url: str | None = None
+    """A rendered image of the whole card. When set, the embed shows the
+    image and keeps only a one-line summary as text."""
+    summary: str = ""
+    """The line kept as text beside an image — what a notification shows."""
 
     def as_text(self) -> str:
         """Plain-text rendering — used by `zracing dry-run` and by the tests."""
@@ -59,12 +64,20 @@ class Card:
 
     def to_embed_dict(self) -> dict:
         """The card as Discord's embed JSON, sent as-is by the webhook publisher."""
-        embed = {
-            "title": self.title,
-            "description": "\n".join([self.subtitle, "", *self.lines]),
-            "color": self.colour,
-            "footer": {"text": self.footer},
-        }
+        if self.image_url:
+            embed = {
+                "title": self.title,
+                "description": self.summary or self.subtitle,
+                "color": self.colour,
+                "image": {"url": self.image_url},
+            }
+        else:
+            embed = {
+                "title": self.title,
+                "description": "\n".join([self.subtitle, "", *self.lines]),
+                "color": self.colour,
+                "footer": {"text": self.footer},
+            }
         if self.url:
             embed["url"] = self.url
         return embed
@@ -195,6 +208,12 @@ def render_card(
         lines.append("")
         lines.append(f"    {beat}")
 
+    bits = [stored.member.display_name, placing]
+    if result.wkg:
+        bits.append(f"{result.wkg:.1f} W/kg")
+    if pbs:
+        bits.append(f"🔥 {len(pbs)} PB{'s' if len(pbs) > 1 else ''}")
+    bits.append(STATUS_FOOTERS.get(result.status, ""))
     return Card(
         title=_title(result),
         subtitle=_subtitle(result),
@@ -202,6 +221,7 @@ def render_card(
         footer=_footer(result),
         colour=COLOURS.get(result.status, 0x9AA0A6),
         url=event_url(result.race_id),
+        summary=" · ".join(b for b in bits if b),
     )
 
 
@@ -245,7 +265,8 @@ def group_lines(results: list[StoredResult]) -> list[str]:
 
 def render_group_card(results: list[StoredResult]) -> Card:
     """One card for a race several members rode, in the order they finished."""
-    result = group_order(results)[0].result
+    first = group_order(results)[0]
+    result, leader_name = first.result, first.member.display_name
     return Card(
         title=f"👥 {_title(result)}",
         subtitle=_subtitle(result),
@@ -253,6 +274,7 @@ def render_group_card(results: list[StoredResult]) -> Card:
         footer=f"{len(results)} members · race {result.race_id}",
         colour=0x5865F2,
         url=event_url(result.race_id),
+        summary=f"{len(results)} members raced · first home: {leader_name}",
     )
 
 

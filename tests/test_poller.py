@@ -586,3 +586,25 @@ async def test_import_can_be_turned_off(store):
     )
     await poller.run_cycle()
     assert provider.fetch_calls == []
+
+
+# -- refresh --------------------------------------------------------------------
+
+
+async def test_refresh_fills_in_new_fields_and_keeps_review_state(store, config):
+    old = replace(make_result(race_id="1", started_at=past(10), is_final=True,
+                              status=Status.FINAL), peak_5s=None, avg_hr=None)
+    store.save_result(StoredResult(result=old, member=store.get_member_by_zwift_id(1001),
+                                   discord_message_id=77))
+    fresh = make_result(race_id="1", started_at=None, event_title="", peak_5s=990, avg_hr=158)
+    poller, provider, publisher = make_poller(store, config, results={("1", 1001): fresh})
+
+    assert await poller.refresh(days=90) == 1
+    stored = store.get_result("1", 1001)
+    assert stored.result.peak_5s == 990 and stored.result.avg_hr == 158
+    assert stored.result.is_final and stored.result.status is Status.FINAL
+    assert stored.result.event_title == "ZHR Morning Race"  # fill-only fields survive
+    assert stored.discord_message_id == 77
+    assert publisher.posted == [] and publisher.edited == []
+
+    assert await poller.refresh(days=90) == 0  # nothing stale left

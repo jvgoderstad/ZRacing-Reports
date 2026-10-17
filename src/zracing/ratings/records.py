@@ -15,11 +15,26 @@ from zracing.models import Flag, Member, RaceResult, Status, StoredResult
 
 # (field on RaceResult, label, format)
 POWER_METRICS: tuple[tuple[str, str, str], ...] = (
-    ("peak_20m", "20m", "{:.0f} W"),
-    ("peak_5m", "5m", "{:.0f} W"),
+    ("peak_5s", "5s", "{:.0f} W"),
+    ("peak_15s", "15s", "{:.0f} W"),
+    ("peak_30s", "30s", "{:.0f} W"),
     ("peak_1m", "1m", "{:.0f} W"),
+    ("peak_2m", "2m", "{:.0f} W"),
+    ("peak_5m", "5m", "{:.0f} W"),
+    ("peak_20m", "20m", "{:.0f} W"),
     ("wkg", "race avg", "{:.1f} W/kg"),
 )
+
+CURVE: tuple[tuple[str, str, int], ...] = (
+    ("peak_5s", "5s", 5),
+    ("peak_15s", "15s", 15),
+    ("peak_30s", "30s", 30),
+    ("peak_1m", "1m", 60),
+    ("peak_2m", "2m", 120),
+    ("peak_5m", "5m", 300),
+    ("peak_20m", "20m", 1200),
+)
+"""The power curve: (field, label, seconds)."""
 
 
 @dataclass(slots=True)
@@ -105,3 +120,28 @@ def _before(a: RaceResult, b: RaceResult) -> bool:
     if a.started_at is None or b.started_at is None:
         return True
     return a.started_at < b.started_at
+
+
+def best_curve(results: Iterable[RaceResult]) -> dict[str, float]:
+    """Best power per curve duration across these results, power anomalies excluded."""
+    best: dict[str, float] = {}
+    for result in results:
+        if not power_counts(result):
+            continue
+        for name, _, _ in CURVE:
+            value = getattr(result, name)
+            if value and value > best.get(name, 0):
+                best[name] = value
+    return best
+
+
+def earlier(stored: StoredResult, history: Iterable[StoredResult]) -> list[RaceResult]:
+    """The same rider's races before this one."""
+    result = stored.result
+    return [
+        other.result
+        for other in history
+        if other.result.zwift_id == result.zwift_id
+        and other.race_id != stored.race_id
+        and _before(other.result, result)
+    ]
