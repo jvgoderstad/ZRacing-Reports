@@ -415,3 +415,10 @@ def test_h2h_replies_with_an_image_that_tracks_both_riders(imaged, members):
     assert "kind=h2h&a=1001&b=1002&v=" in first
     store.save_result(make_stored(members[1], race_id="9", zwift_id=1002))  # not shared
     assert url() != first
+
+
+def test_standings_overview_replies_with_an_image(imaged):
+    handlers, _ = imaged
+    embed = dispatch(interaction("standings"), handlers)["data"]["embeds"][0]
+    assert embed["title"] == "Series standings"
+    assert embed["image"]["url"].startswith("https://z.example/api/image?kind=series&v=")

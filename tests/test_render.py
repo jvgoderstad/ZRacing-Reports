@@ -83,6 +83,15 @@ def test_h2h_card_with_and_without_shared_races(members):
     assert size(images.h2h_card(alone, []))[0] == 1000
 
 
+def test_series_overview_card(members, race):
+    _, others = race
+    tiles = [(f"Series {i} with a rather long name that will not fit", others,
+              standings(members, others)) for i in range(14)]
+    width, height = size(images.series_overview_card(tiles))
+    assert width == 1000 and height > 1500  # twelve tiles in six rows, the rest summarised
+    assert size(images.series_overview_card([]))[0] == 1000
+
+
 def test_a_long_name_is_truncated_not_overflowing(members):
     long = replace(members[0], display_name="A" * 120)
     stored = make_stored(long, event_title="B" * 300)
@@ -99,6 +108,7 @@ def test_service_renders_from_the_store(members, race):
     assert size(render("profile", {"rider": "1001"}, store))[0] == 1000
     assert size(render("standings", {"series": "ZHR Morning Race"}, store))[0] == 1000
     assert size(render("h2h", {"a": "1001", "b": "1002"}, store))[0] == 1000
+    assert size(render("series", {}, store))[0] == 1000
     assert size(render("ping", {}, None))[0] == 200
     with pytest.raises(NotFound):
         render("result", {"race": "999", "rider": "1001"}, store)

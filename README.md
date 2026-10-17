@@ -170,7 +170,7 @@ footer shows its race id, and its title links to the race on ZwiftPower.
 ## What gets posted
 
 Cards, group cards, the weekly recap and the `/profile`, `/records`, `/h2h`,
-`/standings <series>` and `/race` replies are **images**: a dark card with the
+`/standings` and `/race` replies are **images**: a dark card with the
 event, performance and power panels, a power curve against the rider's best
 before, and finish and W/kg trends on the profile. Discord fetches each image
 from `api/image.py` on Vercel, which draws it from Supabase on request — nothing

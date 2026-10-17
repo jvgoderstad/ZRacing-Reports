@@ -671,6 +671,54 @@ def standings_card(series_name: str, table: Sequence[Standing], races: int) -> b
     return c.png()
 
 
+def series_overview_card(series: Sequence[tuple[str, Sequence[StoredResult], Sequence[Standing]]],
+                         limit: int = 12) -> bytes:
+    """Every series the group has raced, latest first: a tile each with its top three."""
+    c = Canvas()
+    races = len({s.race_id for _, results, _ in series for s in results})
+    _header(c, "Series",
+            f"{len(series)} series · {races} race{'s' if races != 1 else ''} · ranked on "
+            "ZwiftPower points", "zRacing Reports · standings")
+    if not series:
+        c.text(PAD, c.y, "No races recorded yet.", 26, fill=MUTED)
+        c.y += 40
+    tile_h = 236
+    for i, (name, results, table) in enumerate(series[:limit]):
+        x = PAD + (i % 2) * (HALF + GAP)
+        y = c.y + (i // 2) * (tile_h + GAP)
+        _series_tile(c, x, y, name, results, table)
+    rows = (min(len(series), limit) + 1) // 2
+    c.y += rows * (tile_h + GAP)
+    more = f"…and {len(series) - limit} more · " if len(series) > limit else ""
+    _footer(c, f"{more}/standings series:<name> for the full table", "zRacing Reports")
+    return c.png()
+
+
+def _series_tile(c: Canvas, x: float, y: float, name: str, results: Sequence[StoredResult],
+                 table: Sequence[Standing]) -> None:
+    c.panel(x, y, HALF, 236)
+    races = len({s.race_id for s in results})
+    latest = max((s.result.started_at for s in results if s.result.started_at), default=None)
+    # Shrink a long series name before truncating it: the end often says which season.
+    size = next((n for n in range(25, 18, -1) if c.width_of(name, n, "bold") <= HALF - 44), 19)
+    c.text(x + 22, y + 20 + (25 - size) // 2, name, size, "bold", max_width=HALF - 44)
+    meta = [f"{races} race{'s' if races != 1 else ''}",
+            f"{len(table)} rider{'s' if len(table) != 1 else ''}"]
+    if latest:
+        meta.append(f"last {_when(latest, '%-d %b')}")
+    c.text(x + 22, y + 56, " · ".join(meta), 20, fill=MUTED, max_width=HALF - 44)
+    c.draw.line((x + 22, y + 92, x + HALF - 22, y + 92), fill=GRID, width=1)
+    for j, standing in enumerate(table[:3], start=1):
+        ry = y + 108 + (j - 1) * 40
+        badge = podium_colour(j)
+        c.dot(x + 36, ry + 14, 13, badge or GRID)
+        c.text(x + 36, ry + 14, str(j), 17, "bold", fill="#1b1a20", anchor="mm")
+        c.text(x + 60, ry, standing.member.display_name, 23, "semibold" if j == 1 else "regular",
+               max_width=HALF - 60 - 110)
+        c.text(x + HALF - 22, ry, f"{standing.zp_points:.0f} pts", 22,
+               "bold" if j == 1 else "regular", fill=TEXT if j == 1 else MUTED, anchor="ra")
+
+
 # -- weekly recap -----------------------------------------------------------------
 
 

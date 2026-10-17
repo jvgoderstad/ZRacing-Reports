@@ -120,7 +120,14 @@ class Commands:
         groups = by_series(self.store.all_results())
         if not series:
             overview = [(name, standings(members, results)) for name, results in groups.items()]
-            return Reply(views.series_overview(overview))
+            text = views.series_overview(overview)
+            if not overview:
+                return Reply(text)
+            shown = [(name, len({s.race_id for s in groups[name]}),
+                      [(s.member.zwift_id, s.zp_points) for s in table[:3]])
+                     for name, table in overview]
+            url = image_url(self.config, "series", version(text, shown))
+            return _image_reply(text, url, "Series standings")
         matches = find_series(series, groups)
         if not matches:
             return Reply(f"No series matching “{series}”. Try `/standings` on its own.", True)
