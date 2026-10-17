@@ -7,7 +7,7 @@
 #   1. `zracing doctor` checks every secret, the Supabase schema, both webhooks,
 #      the bot's guild membership and the Vercel endpoint, and says exactly what
 #      to fix. Give it a Zwift id and it logs in to ZwiftPower too.
-#   2. `zracing register` registers the six commands, and — if you give it the
+#   2. `zracing register` registers the slash commands, and — if you give it the
 #      Vercel URL — sets the Interactions Endpoint URL so you don't have to.
 #
 # Commands are registered even when doctor finds problems, so a half-finished

@@ -80,6 +80,26 @@ def h2h_text(record: HeadToHead) -> str:
     return "\n".join(lines)
 
 
+def help_text(commands: list[dict], poll_interval_minutes: int) -> str:
+    """One line per command, built from the registered definitions so it can't
+    drift from what Discord actually offers. Required options in <>, optional
+    in []."""
+    lines = [
+        "**ZRacing Reports**",
+        "Race on Zwift and a card lands here — usually within "
+        f"{poll_interval_minutes} minutes or so of ZwiftPower publishing the result.",
+        "",
+    ]
+    for command in commands:
+        usage = " ".join(
+            f"<{option['name']}>" if option.get("required") else f"[{option['name']}]"
+            for option in command.get("options", [])
+        )
+        name = f"/{command['name']} {usage}".rstrip()
+        lines.append(f"`{name}` — {command['description']}")
+    return "\n".join(lines)
+
+
 def season_text(season: Season | None, races: int) -> str:
     if season is None:
         return "Season 1 has not started yet."

@@ -1,7 +1,7 @@
 """Discord HTTP interactions — slash commands with no gateway.
 
 Discord will POST every slash command to a public HTTPS endpoint if you give it
-one, which is how the six commands work with no always-on process.
+one, which is how the slash commands work with no always-on process.
 
 Two rules Discord enforces, and both are load-bearing:
 
@@ -157,6 +157,9 @@ def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
 
         if name == "standings":
             return _message(commands.standings())
+
+        if name == "help":
+            return _message(commands.help())
 
         if name == "season":
             return _message(commands.season())

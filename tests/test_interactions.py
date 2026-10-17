@@ -256,3 +256,25 @@ def test_naming_yourself_as_member_needs_no_permission(commands):
     handlers, store = commands
     dispatch(link_for(1, permissions="0", zwift_id=6006), handlers)
     assert store.get_member_by_discord_id(1).zwift_id == 6006
+
+
+# -- /help --------------------------------------------------------------------
+
+
+def test_help_lists_every_registered_command_privately(commands):
+    from zracing.discord_app import COMMANDS
+
+    handlers, _ = commands
+    response = dispatch(interaction("help"), handlers)
+    body = text(response)
+    for command in COMMANDS:
+        assert f"`/{command['name']}" in body
+    assert response["data"]["flags"] == EPHEMERAL
+
+
+def test_help_shows_required_and_optional_options(commands):
+    handlers, _ = commands
+    body = text(dispatch(interaction("help"), handlers))
+    assert "`/link <zwift_id> [member]`" in body
+    assert "`/h2h <member>`" in body
+    assert "`/standings` —" in body
