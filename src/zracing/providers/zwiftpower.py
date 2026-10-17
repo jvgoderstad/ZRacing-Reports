@@ -157,35 +157,63 @@ class ZwiftPowerProvider:
 # the network, and so the library import stays lazy: `zpdatafetch` reads
 # credentials at construction time, which must happen after the keyring shim is
 # installed.
+#
+# We drive the library's `ZP` client directly rather than its `Cyclist` and
+# `Result` fetchers. In sync mode those build a bare `ZP()` and call
+# `fetch_json`, which creates an HTTP client but never logs in — true in 2.3.0
+# and 2.4.4 alike — so ZwiftPower's CDN refuses every request with a 403
+# ("Missing Key-Pair-Id"): the signed cookies it wants are set by the login.
+# Logging in once and reusing the session also means one login per poll
+# cycle instead of one per request.
+
+_session: Any = None
+
+
+def _zp() -> Any:
+    """The process's logged-in ZwiftPower session, created on first use."""
+    global _session
+    if _session is None:
+        from zpdatafetch import ZP
+
+        session = ZP()
+        session.login()
+        _session = session
+    return _session
+
+
+def _reset_session() -> None:
+    """Forget the session, so the next request logs in again."""
+    global _session
+    if _session is not None:
+        try:
+            _session.close()
+        except Exception:  # closing a broken session must not mask the real error
+            pass
+    _session = None
+
+
+def _fetch_json(url: str) -> dict[str, Any]:
+    try:
+        text = _zp().fetch_json(url)
+    except Exception:
+        # Expired cookies and failed logins look the same from here; a fresh
+        # session on the provider's retry costs one login and fixes the first.
+        _reset_session()
+        raise
+    payload = json.loads(text) if text else {}
+    return payload if isinstance(payload, dict) else {"data": payload}
 
 
 def _fetch_profile(zwift_id: int) -> dict[str, Any]:
+    """A rider's race log. Read raw on purpose: the library's profile parser
+    aliases `zid` (the event) and `zwid` (the rider) onto one attribute, so
+    event ids are not recoverable from its typed objects."""
     from zpdatafetch import Cyclist
 
-    cyclist = Cyclist()
-    cyclist.set_sync_mode(True)  # sequential by choice, see the module docstring
-    cyclist.fetch(zwift_id)
-    return _first_payload(cyclist.raw(), zwift_id)
+    return _fetch_json(f"{Cyclist._url}{zwift_id}{Cyclist._url_end}")
 
 
 def _fetch_result_payload(race_id: int) -> dict[str, Any]:
     from zpdatafetch import Result
 
-    result = Result()
-    result.set_sync_mode(True)
-    result.fetch(race_id)
-    return _first_payload(result.raw(), race_id)
-
-
-def _first_payload(raw: dict[int, str], key: int) -> dict[str, Any]:
-    """Parse `zpdatafetch`'s raw response strings.
-
-    We read the raw JSON rather than the library's typed objects on purpose:
-    its profile parser aliases both `zid` (the event) and `zwid` (the rider)
-    onto one attribute, so event ids are not recoverable from the typed side.
-    """
-    text = raw.get(key) or raw.get(str(key))  # type: ignore[arg-type]
-    if not text:
-        return {}
-    payload = json.loads(text)
-    return payload if isinstance(payload, dict) else {"data": payload}
+    return _fetch_json(f"{Result._url}{race_id}{Result._url_end}")
