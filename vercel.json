@@ -2,7 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/interactions.py": {
-      "runtime": "python3.12",
       "includeFiles": "src/**",
       "maxDuration": 10
     }
