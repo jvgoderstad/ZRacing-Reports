@@ -13,7 +13,7 @@ from zracing.bot import views
 from zracing.bot.cards import event_url
 from zracing.config import Config, utcnow
 from zracing.models import Member
-from zracing.ratings.records import records
+from zracing.ratings.records import position, records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
 from zracing.render.service import image_url, version
 from zracing.series import by_series
@@ -101,8 +101,16 @@ class Commands:
             return Reply("Both riders need to be linked first — `/link`.", ephemeral=True)
         if mine.zwift_id == theirs.zwift_id:
             return Reply("You are, reliably, exactly as fast as yourself.", ephemeral=True)
-        record = head_to_head(mine, theirs, self.store.all_results())
-        return Reply(views.h2h_text(record))
+        history = self.store.all_results()
+        record = head_to_head(mine, theirs, history)
+        text = views.h2h_text(record)
+        # The image also compares both riders' whole history, so any new or
+        # revised result for either of them is a new image.
+        riders = (mine.zwift_id, theirs.zwift_id)
+        seen = sorted((s.race_id, s.result.zwift_id, str(s.result.status), position(s.result))
+                      for s in history if s.result.zwift_id in riders)
+        url = image_url(self.config, "h2h", version(text, seen), a=riders[0], b=riders[1])
+        return _image_reply(text, url, f"{mine.display_name} vs {theirs.display_name}")
 
     # -- /standings ----------------------------------------------------------
 

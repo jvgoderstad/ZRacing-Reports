@@ -1,4 +1,4 @@
-"""The six image cards: race, group, profile, records, standings, weekly recap.
+"""The image cards: race, group, profile, records, head-to-head, standings, recap.
 
 Each function takes stored data and returns PNG bytes. No I/O beyond that, so
 every card can be rendered in a test, or locally with sample data to look at.
@@ -10,8 +10,16 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from zracing.bot.cards import format_gap, group_order
-from zracing.models import Flag, Member, RaceResult, Status, StoredResult
-from zracing.ratings.records import CURVE, Records, best_curve, earlier, position, power_counts
+from zracing.models import Flag, HeadToHead, Member, RaceResult, Status, StoredResult
+from zracing.ratings.records import (
+    CURVE,
+    Records,
+    best_curve,
+    counts,
+    earlier,
+    position,
+    power_counts,
+)
 from zracing.ratings.standings import Standing, beat_line
 from zracing.render.canvas import (
     ACCENT,
@@ -221,11 +229,12 @@ def _power_panel(c: Canvas, result: RaceResult, best_before: dict[str, float]) -
     cols = [(name, label) for name, label, _ in CURVE if getattr(result, name)]
     if not cols:
         return
-    h = 222
+    clean = power_counts(result)
+    any_pb = clean and any(getattr(result, n) > best_before.get(n, float("inf")) for n, _ in cols)
+    h = 222 if any_pb else 182
     c.panel(PAD, c.y, INNER, h)
     c.label(PAD + 24, c.y + 24, "Power")
     w = (INNER - 48) / len(cols)
-    clean = power_counts(result)
     for i, (name, label) in enumerate(cols):
         x = PAD + 24 + i * w + w / 2
         watts = getattr(result, name)
@@ -406,6 +415,215 @@ def records_card(record: Records, results: Sequence[StoredResult]) -> bytes:
         c.y += 40
     _footer(c, "Power ZwiftPower flagged as an anomaly never counts", "zRacing Reports")
     return c.png()
+
+
+# -- head to head -----------------------------------------------------------------
+
+A_COLOUR, B_COLOUR = ACCENT, BLUE
+DIM = "#4a4656"  # the bar of whoever is behind on that row
+H2H_POWER = (("peak_1m", "Best 1m"), ("peak_5m", "Best 5m"), ("peak_20m", "Best 20m"))
+
+
+def _short(name: str) -> str:
+    return name.split()[0][:14] if name.split() else name
+
+
+def _overall(result: RaceResult) -> int | None:
+    """The placing a head-to-head compares: overall, so two categories still line up."""
+    return result.position_overall or result.position_cat
+
+
+def _best_wkg(results: Sequence[RaceResult], name: str) -> tuple[float, int] | None:
+    """Best W/kg for one curve duration, with the watts behind it."""
+    best = None
+    for r in results:
+        watts = getattr(r, name)
+        if watts and r.weight_kg and power_counts(r):
+            wkg = watts / r.weight_kg
+            if best is None or wkg > best[0]:
+                best = (wkg, watts)
+    return best
+
+
+def _wkg_curve(results: Sequence[RaceResult]) -> list[tuple[float, float]]:
+    points = []
+    for name, _, secs in CURVE:
+        best = _best_wkg(results, name)
+        if best:
+            points.append((secs, best[0]))
+    return points
+
+
+def h2h_card(record: HeadToHead, history: Sequence[StoredResult]) -> bytes:
+    """Two riders: the scoreline, how they compare on everything stored, both
+    power curves in W/kg, and every race they rode together."""
+    a, b = record.member_a, record.member_b
+    ra = [s.result for s in history if s.result.zwift_id == a.zwift_id and counts(s.result)]
+    rb = [s.result for s in history if s.result.zwift_id == b.zwift_id and counts(s.result)]
+    c = Canvas()
+    c.label(PAD, c.y, "zRacing Reports · head to head", fill=ACCENT)
+    c.y += 42
+    _scoreline(c, record)
+
+    _compare_panel(c, a, b, _comparison(ra, rb, record))
+
+    series = [s for s in (Series(_wkg_curve(ra), A_COLOUR, _short(a.display_name)),
+                          Series(_wkg_curve(rb), B_COLOUR, _short(b.display_name))) if s.points]
+    if series:
+        c.chart(PAD, c.y, INNER, 380, "Best power curve · W/kg", series, x_ticks=CURVE_TICKS,
+                log_x=True, y_format=lambda v: f"{v:.1f}")
+        c.y += 380 + GAP
+
+    gaps = [(i, rb_.finish_time_s - ra_.finish_time_s)
+            for i, (ra_, rb_) in enumerate(record.shared, start=1)
+            if ra_.finish_time_s and rb_.finish_time_s]
+    if len(gaps) >= 2:
+        ticks = [(i, _when(pair[0].started_at, "%-d/%-m"))
+                 for i, pair in enumerate(record.shared, start=1)]
+        step = max(1, len(ticks) // 6)
+        c.chart(PAD, c.y, INNER, 320, f"Gap per race · above 0 = {_short(a.display_name)} ahead",
+                [Series(gaps, A_COLOUR)], x_ticks=ticks[::step], legend=False, baseline=0,
+                y_format=lambda v: format_gap(v) or "")
+        c.y += 320 + GAP
+
+    if record.shared:
+        _shared_races(c, record)
+    _footer(c, "Placings compare overall position · power from clean files only",
+            "zRacing Reports")
+    return c.png()
+
+
+def _scoreline(c: Canvas, record: HeadToHead) -> None:
+    a, b = record.member_a, record.member_b
+    h = 222
+    c.panel(PAD, c.y, INNER, h)
+    mid = PAD + INNER / 2
+    side = INNER / 2 - 20
+    c.dot(PAD + 34, c.y + 50, 9, A_COLOUR)
+    c.text(PAD + 54, c.y + 32, a.display_name, 32, "bold", max_width=side - 40)
+    c.dot(PAD + INNER - 34, c.y + 50, 9, B_COLOUR)
+    c.text(PAD + INNER - 54, c.y + 32, b.display_name, 32, "bold", anchor="ra",
+           max_width=side - 40)
+    lead_a, lead_b = record.wins_a > record.wins_b, record.wins_b > record.wins_a
+    c.text(mid - 44, c.y + 122, str(record.wins_a), 84, "bold",
+           fill=A_COLOUR if lead_a else TEXT, anchor="rm")
+    c.text(mid, c.y + 118, "–", 60, "bold", fill=MUTED, anchor="mm")
+    c.text(mid + 44, c.y + 122, str(record.wins_b), 84, "bold",
+           fill=B_COLOUR if lead_b else TEXT, anchor="lm")
+    if record.races_together:
+        sub = f"{record.races_together} race{'s' if record.races_together != 1 else ''} together"
+        average = record.average_margin_s
+        if average:
+            leader = a if average < 0 else b
+            sub += f" · avg margin {_clock(abs(average))} to {_short(leader.display_name)}"
+    else:
+        sub = "Not raced each other yet · comparing every stored race"
+    c.text(mid, c.y + 180, sub, 23, fill=MUTED, anchor="ma", max_width=INNER - 48)
+    c.y += h + GAP
+
+
+# (label, value a, value b, sub a, sub b, higher is better)
+Row = tuple[str, float | None, float | None, str, str, bool]
+
+
+def _comparison(ra: Sequence[RaceResult], rb: Sequence[RaceResult],
+                record: HeadToHead) -> list[tuple[Row, str]]:
+    """The rows of the comparison panel, each with its value format."""
+    def places(rs):
+        return [p for r in rs if (p := position(r))]
+
+    def avg_wkg(rs):
+        values = [w for r in rs if (w := _wkg(r))]
+        return sum(values) / len(values) if values else None
+
+    pa, pb = places(ra), places(rb)
+    rows: list[tuple[Row, str]] = [
+        (("Races", len(ra), len(rb), "", "", True), "{:.0f}"),
+        (("Wins", sum(p == 1 for p in pa), sum(p == 1 for p in pb), "", "", True), "{:.0f}"),
+        (("Podiums", sum(p <= 3 for p in pa), sum(p <= 3 for p in pb), "", "", True), "{:.0f}"),
+        (("Best finish", min(pa, default=None), min(pb, default=None), "", "", False), "P{:.0f}"),
+        (("Avg race W/kg", avg_wkg(ra), avg_wkg(rb), "", "", True), "{:.2f}"),
+    ]
+    for name, label in H2H_POWER:
+        best_a, best_b = _best_wkg(ra, name), _best_wkg(rb, name)
+        rows.append(((label, best_a and best_a[0], best_b and best_b[0],
+                      f"{best_a[1]} W" if best_a else "", f"{best_b[1]} W" if best_b else "",
+                      True), "{:.1f}"))
+    rows.append((("ZP points", sum(r.zp_points or 0 for r in ra),
+                  sum(r.zp_points or 0 for r in rb), "", "", True), "{:.0f}"))
+    return rows
+
+
+def _compare_panel(c: Canvas, a: Member, b: Member, rows: list[tuple[Row, str]]) -> None:
+    row_h = 66
+    h = 74 + row_h * len(rows) + 8
+    c.panel(PAD, c.y, INNER, h)
+    c.label(PAD + 24, c.y + 24, "Comparison")
+    mid = PAD + INNER / 2
+    half_label = 105
+    bar_len = INNER / 2 - half_label - 150
+    for i, ((label, va, vb, sa, sb, higher), fmt) in enumerate(rows):
+        y = c.y + 76 + i * row_h
+        if i:
+            c.draw.line((PAD + 24, y - 10, PAD + INNER - 24, y - 10), fill=GRID, width=1)
+        c.text(mid, y + 14, label, 22, "semibold", fill=MUTED, anchor="mm")
+        win_a = win_b = False
+        if va is not None and vb is not None and va != vb:
+            win_a = (va > vb) == higher
+            win_b = not win_a
+        top = max(v for v in (va, vb, 0) if v is not None)
+        low = min((v for v in (va, vb) if v), default=0)
+        for value, sub, win, colour, sign in ((va, sa, win_a, A_COLOUR, -1),
+                                              (vb, sb, win_b, B_COLOUR, 1)):
+            vx = PAD + 24 if sign < 0 else PAD + INNER - 24
+            anchor = "la" if sign < 0 else "ra"
+            text = fmt.format(value) if value is not None else "—"
+            c.text(vx, y - 2, text, 28, "bold", fill=colour if win else TEXT, anchor=anchor)
+            if sub:
+                c.text(vx, y + 30, sub, 18, fill=MUTED, anchor=anchor)
+            if not value:
+                continue
+            fraction = (value / top if higher else low / value) if top else 0
+            length = max(8, bar_len * fraction)
+            start = mid + sign * half_label
+            x0, x1 = (start - length, start) if sign < 0 else (start, start + length)
+            c.draw.rounded_rectangle((x0, y + 8, x1, y + 20), radius=6,
+                                     fill=colour if win else DIM)
+    c.y += h + GAP
+
+
+def _shared_races(c: Canvas, record: HeadToHead) -> None:
+    a, b = record.member_a, record.member_b
+    shown = list(reversed(record.shared))[:8]
+    row_h = 76
+    h = 96 + row_h * len(shown)
+    c.panel(PAD, c.y, INNER, h)
+    col_a, col_b = PAD + 640, PAD + 770
+    c.text(PAD + 24, c.y + 26, "RACES TOGETHER", 20, "bold", fill=LABEL)
+    c.text(col_a, c.y + 26, _short(a.display_name).upper(), 20, "bold", fill=A_COLOUR,
+           anchor="ra", max_width=120)
+    c.text(col_b, c.y + 26, _short(b.display_name).upper(), 20, "bold", fill=B_COLOUR,
+           anchor="ra", max_width=120)
+    c.text(PAD + INNER - 24, c.y + 26, "GAP", 20, "bold", fill=LABEL, anchor="ra")
+    c.draw.line((PAD + 24, c.y + 70, PAD + INNER - 24, c.y + 70), fill=GRID, width=2)
+    for i, (res_a, res_b) in enumerate(shown):
+        y = c.y + 88 + i * row_h
+        c.text(PAD + 24, y, _when(res_a.started_at, "%-d %b").upper(), 18, "bold", fill=LABEL)
+        c.text(PAD + 24, y + 26, res_a.event_title or f"Race {res_a.race_id}", 24, "semibold",
+               max_width=col_a - PAD - 24 - 120)
+        pa, pb = _overall(res_a), _overall(res_b)
+        a_ahead = bool(pa and pb and pa < pb)
+        b_ahead = bool(pa and pb and pb < pa)
+        c.text(col_a, y + 14, f"P{pa}" if pa else "—", 28, "bold",
+               fill=A_COLOUR if a_ahead else MUTED, anchor="ra")
+        c.text(col_b, y + 14, f"P{pb}" if pb else "—", 28, "bold",
+               fill=B_COLOUR if b_ahead else MUTED, anchor="ra")
+        if res_a.finish_time_s and res_b.finish_time_s:
+            gap = abs(res_a.finish_time_s - res_b.finish_time_s)
+            c.text(PAD + INNER - 24, y + 16, _clock(gap) if gap >= 1 else "same time", 24,
+                   "semibold", fill=A_COLOUR if a_ahead else (B_COLOUR if b_ahead else TEXT),
+                   anchor="ra")
+    c.y += h + GAP
 
 
 # -- standings ------------------------------------------------------------------

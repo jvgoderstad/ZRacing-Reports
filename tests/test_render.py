@@ -12,7 +12,7 @@ from tests.conftest import make_stored
 from zracing.bot.cards import DigestRow
 from zracing.models import Flag, Status
 from zracing.ratings.records import records
-from zracing.ratings.standings import standings
+from zracing.ratings.standings import head_to_head, standings
 from zracing.render import images
 from zracing.render.service import NotFound, image_url, render, version
 from zracing.storage.memory import MemoryStore
@@ -62,6 +62,27 @@ def test_group_profile_records_standings_and_digest(members, race):
                                    group_races=1))[0] == 1000
 
 
+def test_h2h_card_with_and_without_shared_races(members):
+    from datetime import UTC, datetime, timedelta
+
+    start = datetime(2026, 10, 1, 18, tzinfo=UTC)
+    history = []
+    for i in range(3):
+        when = start + timedelta(days=i)
+        history.append(make_stored(members[0], race_id=str(i), started_at=when,
+                                   position_overall=10 + i, finish_time_s=3000.0 + i))
+        history.append(make_stored(members[1], race_id=str(i), zwift_id=1002, started_at=when,
+                                   position_overall=12 - i, finish_time_s=3001.0 - 4 * i))
+    record = head_to_head(members[0], members[1], history)
+    assert [pair[0].race_id for pair in record.shared] == ["0", "1", "2"]
+    width, height = size(images.h2h_card(record, history))
+    assert width == 1000 and height > 1800  # scoreline, comparison, curve, gap trend, races
+    alone = head_to_head(members[0], members[1], history[::2])
+    assert alone.races_together == 0
+    assert size(images.h2h_card(alone, history[::2]))[0] == 1000
+    assert size(images.h2h_card(alone, []))[0] == 1000
+
+
 def test_a_long_name_is_truncated_not_overflowing(members):
     long = replace(members[0], display_name="A" * 120)
     stored = make_stored(long, event_title="B" * 300)
@@ -77,6 +98,7 @@ def test_service_renders_from_the_store(members, race):
     assert size(render("group", {"race": "4488123"}, store))[0] == 1000
     assert size(render("profile", {"rider": "1001"}, store))[0] == 1000
     assert size(render("standings", {"series": "ZHR Morning Race"}, store))[0] == 1000
+    assert size(render("h2h", {"a": "1001", "b": "1002"}, store))[0] == 1000
     assert size(render("ping", {}, None))[0] == 200
     with pytest.raises(NotFound):
         render("result", {"race": "999", "rider": "1001"}, store)

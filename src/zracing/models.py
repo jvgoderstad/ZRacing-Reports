@@ -252,6 +252,8 @@ class HeadToHead:
     wins_a: int = 0
     wins_b: int = 0
     margins_s: list[float] = field(default_factory=list)
+    shared: list[tuple[RaceResult, RaceResult]] = field(default_factory=list)
+    """Every counted race both rode, (a's result, b's result), oldest first."""
 
     @property
     def average_margin_s(self) -> float | None:

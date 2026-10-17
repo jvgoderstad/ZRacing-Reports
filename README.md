@@ -158,7 +158,7 @@ see what the bot would post.
 | `/link <zwift-id> [@member]` | Map a Discord user to a Zwift rider — yourself, or with `member`, someone else (needs Manage Server) |
 | `/profile [@member]` | All-time record and last 5 races |
 | `/records [@member]` | Personal bests: best finish, 20m/5m/1m power, race W/kg |
-| `/h2h @member` | Head-to-head record |
+| `/h2h @member` | Head-to-head: scoreline, side-by-side stats, both power curves in W/kg, gap trend and every race you rode together |
 | `/standings [series]` | One series' table, or every series and its leader — start typing to pick |
 | `/race <race>` | Every member in one race, in finishing order |
 | `/recheck <race>` | Queue a re-poll of one of your races for the next cycle |
@@ -169,7 +169,7 @@ footer shows its race id, and its title links to the race on ZwiftPower.
 
 ## What gets posted
 
-Cards, group cards, the weekly recap and the `/profile`, `/records`,
+Cards, group cards, the weekly recap and the `/profile`, `/records`, `/h2h`,
 `/standings <series>` and `/race` replies are **images**: a dark card with the
 event, performance and power panels, a power curve against the rider's best
 before, and finish and W/kg trends on the profile. Discord fetches each image
