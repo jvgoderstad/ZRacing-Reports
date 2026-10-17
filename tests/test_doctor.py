@@ -102,3 +102,18 @@ def test_no_endpoint_is_a_warning_with_the_fix(discord):
     _, text = run(Config(discord_bot_token="t"))
     assert "WARN  no Interactions Endpoint URL" in text
     assert "interactions_url" in text
+
+
+def test_recent_races_are_listed_newest_first(monkeypatch):
+    """ZwiftPower's race log is not in date order; the list must be."""
+    from zracing.providers import zwiftpower
+
+    rows = [
+        {"zid": "5081119", "event_date": 1755820800, "event_title": "Oldest"},
+        {"zid": "5736550", "event_date": 1792000000, "event_title": "Newest"},
+        {"zid": "5728420", "event_date": 1791000000, "event_title": "Middle"},
+    ]
+    monkeypatch.setattr(zwiftpower, "_fetch_profile", lambda zwift_id: {"data": rows})
+    _, text = run(Config(zwiftpower_username="u", zwiftpower_password="p"), zwift_id=1)
+    listed = text.split("most recent:")[1]
+    assert listed.index("Newest") < listed.index("Middle") < listed.index("Oldest")
