@@ -10,10 +10,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from zracing.bot import views
+from zracing.bot.cards import event_url
 from zracing.config import Config, utcnow
 from zracing.models import Member
 from zracing.ratings.records import records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
+from zracing.render.service import image_url, version
 from zracing.series import by_series
 from zracing.series import find as find_series
 from zracing.storage.base import Store
@@ -26,6 +28,20 @@ MAX_CHOICES = 25
 class Reply:
     content: str
     ephemeral: bool = False
+    embeds: list[dict] | None = None
+
+
+ACCENT = 0xFC6719
+
+
+def _image_reply(fallback: str, url: str | None, title: str, link: str | None = None) -> Reply:
+    """The image when there is a public URL to serve it from, else the text."""
+    if url is None:
+        return Reply(fallback)
+    embed: dict = {"title": title, "color": ACCENT, "image": {"url": url}}
+    if link:
+        embed["url"] = link
+    return Reply("", embeds=[embed])
 
 
 class Commands:
@@ -63,13 +79,18 @@ class Commands:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
-        return Reply(views.profile_text(profile_summary(member, self.store.all_results())))
+        history = self.store.all_results()
+        text = views.profile_text(profile_summary(member, history))
+        url = image_url(self.config, "profile", version(text), rider=member.zwift_id)
+        return _image_reply(text, url, f"{member.display_name} — race history")
 
     def records(self, discord_id: int, display_name: str) -> Reply:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
-        return Reply(views.records_text(records(member, self.store.all_results())))
+        text = views.records_text(records(member, self.store.all_results()))
+        url = image_url(self.config, "records", version(text), rider=member.zwift_id)
+        return _image_reply(text, url, f"{member.display_name} — records")
 
     # -- /h2h -----------------------------------------------------------------
 
@@ -99,7 +120,9 @@ class Commands:
             listed = "\n".join(f"• {name}" for name in matches[:15])
             return Reply(f"“{series}” matches several series:\n{listed}", ephemeral=True)
         name = matches[0]
-        return Reply(views.standings_table(standings(members, groups[name]), name))
+        text = views.standings_table(standings(members, groups[name]), name)
+        url = image_url(self.config, "standings", version(text), series=name)
+        return _image_reply(text, url, name)
 
     # -- /race ----------------------------------------------------------------
 
@@ -117,7 +140,11 @@ class Commands:
                 results = self.store.results_for_race(named[0].race_id)
         if not results:
             return Reply(f"No member has a stored result for “{query}”.", ephemeral=True)
-        return Reply(views.race_text(results))
+        text = views.race_text(results)
+        race_id = results[0].race_id
+        url = image_url(self.config, "group", version(text), race=race_id)
+        title = results[0].result.event_title or f"Race {race_id}"
+        return _image_reply(text, url, title, event_url(race_id))
 
     # -- /help ----------------------------------------------------------------
 

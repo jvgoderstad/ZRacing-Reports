@@ -7,6 +7,7 @@ covered is the seven days up to midnight that morning.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from zracing.bot.cards import Card, DigestRow, render_digest
@@ -14,11 +15,49 @@ from zracing.models import Member, StoredResult
 from zracing.ratings.records import counts, new_pbs, position
 
 
+@dataclass(slots=True)
+class Digest:
+    start: datetime
+    end: datetime
+    """Midnight the morning it posts; the week covered ends just before."""
+    rows: list[DigestRow]
+    wins: list[str]
+    podiums: list[str]
+    pbs: list[str]
+    group_races: int
+
+    @property
+    def last_day(self) -> datetime:
+        return self.end - timedelta(days=1)
+
+
+def week_end(now: datetime) -> datetime:
+    """Midnight this morning: the end of the week a recap posted now covers."""
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
 def build_digest(
     members: list[Member], history: list[StoredResult], now: datetime
 ) -> Card | None:
     """The recap card, or None for a week with no races at all."""
-    end = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    digest = digest_data(members, history, week_end(now))
+    if digest is None:
+        return None
+    return render_digest(
+        digest.start,
+        digest.last_day,
+        digest.rows,
+        wins=digest.wins,
+        podiums=digest.podiums,
+        pbs=digest.pbs,
+        group_races=digest.group_races,
+    )
+
+
+def digest_data(
+    members: list[Member], history: list[StoredResult], end: datetime
+) -> Digest | None:
+    """The week up to `end`, or None when nobody raced."""
     start = end - timedelta(days=7)
     linked = {member.zwift_id: member for member in members}
     week = [
@@ -61,12 +100,4 @@ def build_digest(
         riders_per_race.setdefault(stored.race_id, set()).add(stored.result.zwift_id)
     group_races = sum(len(riders) > 1 for riders in riders_per_race.values())
 
-    return render_digest(
-        start,
-        end - timedelta(days=1),
-        rows,
-        wins=wins,
-        podiums=podiums,
-        pbs=pbs,
-        group_races=group_races,
-    )
+    return Digest(start, end, rows, wins, podiums, pbs, group_races)

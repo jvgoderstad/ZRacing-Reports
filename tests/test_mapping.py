@@ -31,6 +31,12 @@ RESULT_ROW = {
     "w1200": [291, 0],
     "w300": [348, 0],
     "w60": [512, 0],
+    "w5": [980, 0],
+    "w15": [760, 0],
+    "w30": [610, 0],
+    "w120": [420, 0],
+    "avg_hr": [162, 0],
+    "max_hr": [181, 0],
     "pts": 18,
     "hrm": True,
     "zada": 0,
@@ -117,3 +123,18 @@ def test_finds_rider_and_counts_the_field():
     assert mapping.find_rider_row(rows, 1001) is RESULT_ROW
     assert mapping.find_rider_row(rows, 9999) is None
     assert mapping.field_sizes(rows, "B") == (2, 1)
+
+
+def test_result_row_maps_the_whole_power_curve_hr_and_weight():
+    result = mapping.result_from_result_row(RESULT_ROW, race_id="4488123", zwift_id=1001)
+    curve = (result.peak_5s, result.peak_15s, result.peak_30s, result.peak_1m)
+    assert curve == (980, 760, 610, 512)
+    assert (result.peak_2m, result.peak_5m, result.peak_20m) == (420, 348, 291)
+    assert (result.avg_hr, result.max_hr) == (162, 181)
+    assert result.weight_kg == 74.5
+
+
+def test_zero_heart_rate_means_none():
+    row = {**RESULT_ROW, "avg_hr": [0, 0], "max_hr": [0, 0]}
+    result = mapping.result_from_result_row(row, race_id="1", zwift_id=1001)
+    assert result.avg_hr is None and result.max_hr is None

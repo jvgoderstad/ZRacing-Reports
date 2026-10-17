@@ -12,7 +12,8 @@ RACE_START = datetime(2026, 8, 19, 6, 30, tzinfo=UTC)
 
 @pytest.fixture
 def config() -> Config:
-    return Config()
+    # Text replies by default; the image path has its own tests.
+    return Config(public_url="")
 
 
 @pytest.fixture
@@ -44,6 +45,13 @@ def make_result(**overrides) -> RaceResult:
         peak_20m=291,
         peak_5m=348,
         peak_1m=512,
+        peak_5s=980,
+        peak_15s=760,
+        peak_30s=610,
+        peak_2m=420,
+        avg_hr=162,
+        max_hr=181,
+        weight_kg=74.0,
         zp_points=18.0,
         status=Status.PROVISIONAL,
     )

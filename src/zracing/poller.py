@@ -23,10 +23,11 @@ from typing import Protocol
 
 from zracing.bot.cards import Card, render_card, render_group_card
 from zracing.config import Config, utcnow
-from zracing.digest import build_digest
+from zracing.digest import build_digest, week_end
 from zracing.models import Member, RaceDetection, RaceResult, Status, StoredResult
 from zracing.providers.base import ResultsProvider
 from zracing.ratings.records import new_pbs
+from zracing.render.service import image_url, version
 from zracing.revision import apply_revision, is_due
 from zracing.storage.base import Store
 
@@ -270,12 +271,52 @@ class Poller:
         await asyncio.to_thread(self.store.save_result, updated)
         return updated
 
+    # -- refresh --------------------------------------------------------------
+
+    async def refresh(self, days: int) -> int:
+        """Re-fetch stored results from the last `days` that predate the power
+        curve, HR and weight fields, and fill them in.
+
+        Review state and Discord bookkeeping are kept as stored, and no card is
+        touched: this is a data backfill, not a re-check.
+        """
+        since = utcnow() - timedelta(days=days)
+        stale = [
+            stored
+            for stored in await asyncio.to_thread(self.store.all_results)
+            if stored.result.peak_5s is None
+            and stored.result.started_at
+            and stored.result.started_at >= since
+        ]
+        refreshed = 0
+        for stored in stale:
+            try:
+                fresh = await asyncio.to_thread(
+                    self.provider.fetch_result, stored.race_id, stored.member
+                )
+            except Exception:
+                log.exception("refresh failed for race %s", stored.race_id)
+                continue
+            if fresh is None:
+                continue
+            merged = stored.result.merged_with(fresh)
+            merged = replace(merged, status=stored.result.status, is_final=stored.result.is_final)
+            await asyncio.to_thread(self.store.save_result, replace(stored, result=merged))
+            refreshed += 1
+        log.info("refreshed %d of %d stored results", refreshed, len(stale))
+        return refreshed
+
     # -- card assembly --------------------------------------------------------
 
     async def _render(self, stored: StoredResult) -> Card:
         others = await asyncio.to_thread(self.store.results_for_race, stored.race_id)
         history = await asyncio.to_thread(self.store.all_results)
-        return render_card(stored, others=others, pbs=new_pbs(stored, history))
+        card = render_card(stored, others=others, pbs=new_pbs(stored, history))
+        card.image_url = image_url(
+            self.config, "result", version(card.as_text(), card.summary),
+            race=stored.race_id, rider=stored.result.zwift_id,
+        )
+        return card
 
     # -- group cards ----------------------------------------------------------
 
@@ -292,6 +333,9 @@ class Poller:
                 if len(results) < 2:
                     continue
                 card = render_group_card(results)
+                card.image_url = image_url(
+                    self.config, "group", version(card.as_text()), race=race_id
+                )
                 key = group_key(race_id)
                 state = await asyncio.to_thread(self.store.get_state, key)
                 if state.get("message_id"):
@@ -323,6 +367,10 @@ class Poller:
             history = await asyncio.to_thread(self.store.all_results)
             card = build_digest(members, history, now)
             if card is not None:
+                card.image_url = image_url(
+                    self.config, "digest", version(card.as_text()),
+                    end=week_end(now).date().isoformat(),
+                )
                 await self.publisher.post_card(card)
             await asyncio.to_thread(self.store.set_state, DIGEST_KEY, {"week": week})
         except Exception:

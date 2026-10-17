@@ -5,6 +5,10 @@
     "api/interactions.py": {
       "includeFiles": "src/**",
       "maxDuration": 10
+    },
+    "api/image.py": {
+      "includeFiles": "src/**",
+      "maxDuration": 15
     }
   }
 }
