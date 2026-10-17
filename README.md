@@ -150,7 +150,7 @@ see what the bot would post.
 
 | Command | Does |
 |---|---|
-| `/link <zwift-id>` | Map Discord user to Zwift rider |
+| `/link <zwift-id> [@member]` | Map a Discord user to a Zwift rider — yourself, or with `member`, someone else (needs Manage Server) |
 | `/profile [@member]` | Season record, Clean, last 5 races |
 | `/h2h @member` | Head-to-head record |
 | `/standings` | Season table |

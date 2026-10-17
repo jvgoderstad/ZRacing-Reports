@@ -211,3 +211,48 @@ def test_a_bot_token_in_the_public_key_field_is_never_echoed():
     shown, problem = public_key_status("MTU2MDkyOTg3MDAyMjk2NzMyNg.GxxxxX.not-a-real-token")
     assert shown == ""
     assert "not a public key" in problem
+
+
+# -- linking someone else -----------------------------------------------------
+
+
+def link_for(target: int, permissions: str, zwift_id: int = 5005):
+    payload = interaction(
+        "link",
+        [{"name": "zwift_id", "value": zwift_id}, {"name": "member", "value": str(target)}],
+        user_id=1,
+    )
+    payload["member"]["permissions"] = permissions
+    payload["data"]["resolved"] = {
+        "users": {str(target): {"username": "sondre_u", "global_name": "Sondre"}},
+        "members": {str(target): {"nick": "Sondre B"}},
+    }
+    return payload
+
+
+def test_a_manager_can_link_another_member(commands):
+    handlers, store = commands
+    response = dispatch(link_for(77, permissions=str(1 << 5)), handlers)
+    assert "Linked **Sondre B**" in text(response)
+    assert store.get_member_by_discord_id(77).zwift_id == 5005
+    assert store.get_member_by_discord_id(1).zwift_id == 1001  # the manager's own link is untouched
+
+
+def test_an_admin_can_link_another_member(commands):
+    handlers, store = commands
+    dispatch(link_for(77, permissions=str(1 << 3)), handlers)
+    assert store.get_member_by_discord_id(77) is not None
+
+
+def test_a_regular_member_cannot_link_someone_else(commands):
+    handlers, store = commands
+    response = dispatch(link_for(77, permissions="0"), handlers)
+    assert "Manage Server" in text(response)
+    assert response["data"]["flags"] == EPHEMERAL
+    assert store.get_member_by_discord_id(77) is None
+
+
+def test_naming_yourself_as_member_needs_no_permission(commands):
+    handlers, store = commands
+    dispatch(link_for(1, permissions="0", zwift_id=6006), handlers)
+    assert store.get_member_by_discord_id(1).zwift_id == 6006
