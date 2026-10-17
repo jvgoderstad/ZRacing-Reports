@@ -1,23 +1,14 @@
 from __future__ import annotations
 
 from tests.conftest import make_stored
-from zracing.bot.cards import render_card
+from zracing.bot.cards import render_card, render_group_card
 from zracing.models import Flag, Status
-from zracing.ratings.standings import profile_summary
 
 
-def _summary(member, members, stored, season, config):
-    return profile_summary(member, members, [stored], season, config)
-
-
-def test_card_matches_the_brief(members, season, config):
+def test_card_matches_the_brief(members):
     mine = make_stored(members[0])
     theirs = make_stored(members[1], zwift_id=1002, position_cat=6, finish_time_s=3016.0)
-    card = render_card(
-        mine,
-        others=[mine, theirs],
-        summary=_summary(members[0], members, mine, season, config),
-    )
+    card = render_card(mine, others=[mine, theirs])
     text = card.as_text()
 
     assert "ZHR Morning Race — Watopia Figure 8" in text
@@ -29,6 +20,19 @@ def test_card_matches_the_brief(members, season, config):
     assert "20m 291 W  ·  5m 348 W  ·  1m 512 W" in text
     assert "Beat @sondre by 4s" in text
     assert "⚠︎ provisional" in text
+    assert "Season" not in text
+
+
+def test_card_links_to_the_race_and_shows_its_id(members):
+    card = render_card(make_stored(members[0]))
+    assert card.url == "https://zwiftpower.com/events.php?zid=4488123"
+    assert card.to_embed_dict()["url"] == card.url
+    assert card.footer.endswith("race 4488123")
+
+
+def test_card_shows_personal_bests(members):
+    card = render_card(make_stored(members[0]), pbs=["5m 348 W (was 331 W)"])
+    assert "🔥 PB  5m 348 W (was 331 W)" in card.as_text()
 
 
 def test_two_power_lines_maximum(members):
@@ -84,3 +88,22 @@ def test_card_survives_a_sparse_result(members):
     text = render_card(stored).as_text()
     assert "Race 4488123" in text
     assert "P4" in text
+
+
+def test_group_card_orders_members_by_finish_time(members):
+    slow = make_stored(members[0], finish_time_s=3020.0, position_cat=9)
+    fast = make_stored(members[1], zwift_id=1002, finish_time_s=3000.0, position_cat=3)
+    card = render_group_card([slow, fast])
+    text = card.as_text()
+    assert card.title.startswith("👥 ZHR Morning Race")
+    assert text.index("sondre") < text.index("jorgen")
+    assert "+0:20" in text
+    assert card.footer == "2 members · race 4488123"
+
+
+def test_group_card_puts_a_dq_last(members):
+    dq = make_stored(members[1], zwift_id=1002, finish_time_s=2900.0, status=Status.DQ)
+    card = render_group_card([dq, make_stored(members[0])])
+    text = card.as_text()
+    assert text.index("jorgen") < text.index("sondre")
+    assert "sondre" in text and "DQ" in text

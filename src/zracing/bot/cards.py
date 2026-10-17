@@ -12,9 +12,11 @@ layout, same code path, one branch in `_score_line`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from zracing.models import Flag, RaceResult, Status, StoredResult
-from zracing.ratings.standings import ProfileSummary, beat_line
+from zracing.ratings.records import position
+from zracing.ratings.standings import beat_line
 
 STATUS_FOOTERS = {
     Status.PROVISIONAL: "⚠︎ provisional",
@@ -48,6 +50,7 @@ class Card:
     lines: list[str] = field(default_factory=list)
     footer: str = ""
     colour: int = 0x9AA0A6
+    url: str = ""
 
     def as_text(self) -> str:
         """Plain-text rendering — used by `zracing dry-run` and by the tests."""
@@ -56,12 +59,19 @@ class Card:
 
     def to_embed_dict(self) -> dict:
         """The card as Discord's embed JSON, sent as-is by the webhook publisher."""
-        return {
+        embed = {
             "title": self.title,
             "description": "\n".join([self.subtitle, "", *self.lines]),
             "color": self.colour,
             "footer": {"text": self.footer},
         }
+        if self.url:
+            embed["url"] = self.url
+        return embed
+
+
+def event_url(race_id: str) -> str:
+    return f"https://zwiftpower.com/events.php?zid={race_id}"
 
 
 def ordinal(n: int) -> str:
@@ -141,19 +151,23 @@ def _title(result: RaceResult) -> str:
 
 
 def _footer(result: RaceResult) -> str:
-    footer = STATUS_FOOTERS.get(result.status, "")
+    """Review state, any flags, and the race id `/recheck` and `/race` take."""
+    parts = [STATUS_FOOTERS.get(result.status, "")]
     shown = [f for f in result.flags if f is not Flag.DISQUALIFIED]
     extra = [FLAG_LABELS[f] for f in shown if f in FLAG_LABELS]
     if result.status is Status.DQ and result.extra_flags:
         extra.append(result.extra_flags[0])
-    return f"{footer} · {', '.join(extra)}" if extra else footer
+    if extra:
+        parts.append(", ".join(extra))
+    parts.append(f"race {result.race_id}")
+    return " · ".join(part for part in parts if part)
 
 
 def render_card(
     stored: StoredResult,
     *,
     others: list[StoredResult] | None = None,
-    summary: ProfileSummary | None = None,
+    pbs: list[str] | None = None,
 ) -> Card:
     """Build the card for one member's finish."""
     result = stored.result
@@ -172,16 +186,14 @@ def render_card(
         lines.append("")
         lines.extend(power)
 
-    context: list[str] = []
+    if pbs:
+        lines.append("")
+        lines.append("    🔥 PB  " + "  ·  ".join(pbs))
+
     beat = beat_line(result, others or [])
     if beat:
-        context.append(beat)
-    if summary and summary.rank:
-        races = summary.standing.races
-        context.append(f"Season: {ordinal(summary.rank)}, {races} race{'' if races == 1 else 's'}")
-    if context:
         lines.append("")
-        lines.append("    " + "  ·  ".join(context))
+        lines.append(f"    {beat}")
 
     return Card(
         title=_title(result),
@@ -189,4 +201,109 @@ def render_card(
         lines=lines,
         footer=_footer(result),
         colour=COLOURS.get(result.status, 0x9AA0A6),
+        url=event_url(result.race_id),
     )
+
+
+def group_order(results: list[StoredResult]) -> list[StoredResult]:
+    """Members in one race, first to last. Finish time is the fair comparison
+    across categories; a DQ goes to the bottom."""
+
+    def key(stored: StoredResult) -> tuple[int, float, int]:
+        result = stored.result
+        return (
+            result.status is Status.DQ,
+            result.finish_time_s if result.finish_time_s else float("inf"),
+            position(result) or 10_000,
+        )
+
+    return sorted(results, key=key)
+
+
+def group_lines(results: list[StoredResult]) -> list[str]:
+    ordered = group_order(results)
+    leader = next(
+        (s.result.finish_time_s for s in ordered if s.result.status is not Status.DQ), None
+    )
+    lines = []
+    for index, stored in enumerate(ordered, start=1):
+        result = stored.result
+        name = stored.member.display_name[:14]
+        if result.status is Status.DQ:
+            lines.append(f"    {index}. {name:<15}DQ")
+            continue
+        cat = f"Cat {result.category} " if result.category else ""
+        field = result.field_size_cat or result.field_size_overall
+        place = position(result)
+        placing = f"P{place}/{field}" if place and field else (f"P{place}" if place else "")
+        behind = ""
+        if index > 1 and leader and result.finish_time_s:
+            behind = f"  +{_clock(result.finish_time_s - leader)}"
+        lines.append(f"    {index}. {name:<15}{cat}{placing}{behind}".rstrip())
+    return lines
+
+
+def render_group_card(results: list[StoredResult]) -> Card:
+    """One card for a race several members rode, in the order they finished."""
+    result = group_order(results)[0].result
+    return Card(
+        title=f"👥 {_title(result)}",
+        subtitle=_subtitle(result),
+        lines=group_lines(results),
+        footer=f"{len(results)} members · race {result.race_id}",
+        colour=0x5865F2,
+        url=event_url(result.race_id),
+    )
+
+
+@dataclass(slots=True)
+class DigestRow:
+    name: str
+    races: int
+    points: float
+    best: int | None
+
+
+def render_digest(
+    week_start: datetime,
+    week_end: datetime,
+    rows: list[DigestRow],
+    *,
+    wins: list[str],
+    podiums: list[str],
+    pbs: list[str],
+    group_races: int,
+) -> Card:
+    """The Monday recap of the week before."""
+    total = sum(row.races for row in rows)
+    summary = f"    {_plural(total, 'race')} by {_plural(len(rows), 'rider')}"
+    if group_races:
+        summary += f" · {group_races} raced together"
+    lines = [summary, ""]
+    for row in sorted(rows, key=lambda r: (-r.races, -r.points)):
+        bits = [_plural(row.races, "race")]
+        if row.best:
+            bits.append(f"best P{row.best}")
+        if row.points:
+            bits.append(f"{row.points:+.0f} pts")
+        lines.append(f"    {row.name[:14]:<15}" + " · ".join(bits))
+    highlights = (("🏆", "Wins", wins), ("🥉", "Podiums", podiums), ("🔥", "PBs", pbs))
+    for icon, label, items in highlights:
+        if items:
+            lines += ["", f"    {icon} {label}: " + "; ".join(items)]
+    return Card(
+        title=f"📅 Week {week_start:%V} recap",
+        subtitle=f"{week_start:%-d %b} – {week_end:%-d %b}",
+        lines=lines,
+        footer="ZRacing Reports · weekly",
+        colour=0x2B2D31,
+    )
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _clock(seconds: float) -> str:
+    seconds = round(seconds)
+    return f"{seconds // 60}:{seconds % 60:02d}"

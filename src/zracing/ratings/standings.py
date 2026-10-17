@@ -1,9 +1,8 @@
-"""Season standings, profiles and head-to-head.
+"""Standings, profiles and head-to-head.
 
-Phase 1 ranks on ZwiftPower points accumulated within the season: real data, no
-invented maths, and it disappears cleanly when vELO arrives. Phase 2 switches
-the sort key to vELO gained within the season — one branch, right here, and
-nothing else moves.
+Standings rank whatever results they are handed — in practice one race series
+(see `zracing.series`) — on ZwiftPower points: real data, no invented maths.
+Phase 2 switches the sort key to vELO gained, one branch, right here.
 
 There is no custom Elo and there will not be one.
 """
@@ -12,9 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from zracing.config import Config
-from zracing.models import HeadToHead, Member, RaceResult, Season, Status, StoredResult
-from zracing.ratings.clean import clean_from_history
+from zracing.models import HeadToHead, Member, RaceResult, Status, StoredResult
+from zracing.ratings.records import counts, position
 
 
 @dataclass(slots=True)
@@ -23,15 +21,14 @@ class Standing:
     races: int = 0
     zp_points: float = 0.0
     velo_gained: float | None = None
-    clean: float = 5.0
     wins: int = 0
     podiums: int = 0
     best_position: int | None = None
 
     @property
-    def sort_key(self) -> tuple[float, float, int]:
+    def sort_key(self) -> tuple[float, int, int]:
         primary = self.velo_gained if self.velo_gained is not None else self.zp_points
-        return (-primary, -self.clean, -self.races)
+        return (-primary, self.best_position or 10_000, -self.races)
 
 
 @dataclass(slots=True)
@@ -39,60 +36,31 @@ class ProfileSummary:
     member: Member
     standing: Standing
     recent: list[StoredResult] = field(default_factory=list)
-    rank: int | None = None
-    field_size: int | None = None
 
 
-def _counts(result: RaceResult) -> tuple[int, int]:
-    position = result.position_cat or result.position_overall
-    if position is None or result.status is Status.DQ:
-        return 0, 0
-    return int(position == 1), int(position <= 3)
-
-
-def standings(
-    members: list[Member],
-    results: list[StoredResult],
-    season: Season | None,
-    config: Config,
-) -> list[Standing]:
-    """Rank the group for a season. Results outside the season are ignored."""
-    by_zwift_id: dict[int, list[RaceResult]] = {m.zwift_id: [] for m in members}
+def standings(members: list[Member], results: list[StoredResult]) -> list[Standing]:
+    """Rank the members who rode any of these results. A DQ scores nothing."""
+    by_zwift_id: dict[int, list[RaceResult]] = {}
     for stored in results:
-        if stored.result.zwift_id not in by_zwift_id:
-            continue
-        if season and not season.contains(stored.result.started_at):
-            continue
-        by_zwift_id[stored.result.zwift_id].append(stored.result)
+        by_zwift_id.setdefault(stored.result.zwift_id, []).append(stored.result)
 
     table: list[Standing] = []
     for member in members:
-        scored = by_zwift_id.get(member.zwift_id, [])
-        counted = [r for r in scored if r.status is not Status.DQ]
-        wins = podiums = 0
-        best: int | None = None
-        for result in scored:
-            win, podium = _counts(result)
-            wins += win
-            podiums += podium
-            position = result.position_cat or result.position_overall
-            if position and result.status is not Status.DQ:
-                best = position if best is None else min(best, position)
-
-        velo_gained = _velo_gained(counted)
+        scored = [r for r in by_zwift_id.get(member.zwift_id, []) if counts(r)]
+        if not scored:
+            continue
+        places = [p for r in scored if (p := position(r))]
         table.append(
             Standing(
                 member=member,
-                races=len(counted),
-                zp_points=round(sum(r.zp_points or 0.0 for r in counted), 1),
-                velo_gained=velo_gained,
-                clean=clean_from_history(scored, config),
-                wins=wins,
-                podiums=podiums,
-                best_position=best,
+                races=len(scored),
+                zp_points=round(sum(r.zp_points or 0.0 for r in scored), 1),
+                velo_gained=_velo_gained(scored),
+                wins=sum(p == 1 for p in places),
+                podiums=sum(p <= 3 for p in places),
+                best_position=min(places, default=None),
             )
         )
-
     table.sort(key=lambda standing: standing.sort_key)
     return table
 
@@ -103,28 +71,15 @@ def _velo_gained(results: list[RaceResult]) -> float | None:
     return round(sum(deltas), 1) if deltas else None
 
 
-def profile_summary(
-    member: Member,
-    members: list[Member],
-    results: list[StoredResult],
-    season: Season | None,
-    config: Config,
-    recent: int = 5,
-) -> ProfileSummary:
-    table = standings(members, results, season, config)
-    standing = next((s for s in table if s.member.zwift_id == member.zwift_id), Standing(member))
-    rank = next(
-        (i + 1 for i, s in enumerate(table) if s.member.zwift_id == member.zwift_id),
-        None,
-    )
+def profile_summary(member: Member, results: list[StoredResult], recent: int = 5) -> ProfileSummary:
+    """A member's whole record, and their latest races."""
     mine = [s for s in results if s.result.zwift_id == member.zwift_id]
+    table = standings([member], mine)
     mine.sort(key=_started_key, reverse=True)
     return ProfileSummary(
         member=member,
-        standing=standing,
+        standing=table[0] if table else Standing(member),
         recent=mine[:recent],
-        rank=rank,
-        field_size=len(table) or None,
     )
 
 

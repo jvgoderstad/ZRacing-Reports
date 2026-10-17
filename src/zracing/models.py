@@ -9,7 +9,7 @@ until a ZwiftRacing key exists.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 
 
@@ -25,9 +25,9 @@ class Status(StrEnum):
 class Flag(StrEnum):
     """ZwiftPower quality markers we care about.
 
-    Kept deliberately small: these are the ones that either change the card or
-    move the Clean rating. Anything else ZwiftPower invents lands in
-    `RaceResult.extra_flags` and is displayed but not scored.
+    Kept deliberately small: these are the ones that change the card. Anything
+    else ZwiftPower invents lands in `RaceResult.extra_flags` and is displayed
+    as-is.
     """
 
     NO_HR = "no_hr"
@@ -163,8 +163,7 @@ FILL_ONLY_FIELDS = frozenset(
 The race's name, date and category live on the rider's *profile* row, which is
 where detection sees them — ZwiftPower's per-race result payload has none of it.
 Without this, the first re-check would blank the card's header and, because
-season membership is decided by `started_at`, quietly drop the race out of the
-standings.
+the weekly digest is decided by `started_at`, quietly drop the race out of it.
 
 Everything outside this set stays genuinely clearable: a flag that ZwiftPower
 dropped on review has to disappear from the card.
@@ -227,26 +226,6 @@ class StoredResult:
     @property
     def race_id(self) -> str:
         return self.result.race_id
-
-
-@dataclass(slots=True)
-class Season:
-    """A block of SEASON_WEEKS, numbered from SEASON_START. See `zracing.seasons`."""
-
-    id: int
-    name: str
-    starts_at: datetime
-    ends_at: datetime
-
-    @property
-    def days_remaining(self) -> int:
-        remaining = self.ends_at - datetime.now(UTC)
-        return max(0, remaining.days + (1 if remaining.seconds else 0))
-
-    def contains(self, when: datetime | None) -> bool:
-        if when is None:
-            return False
-        return self.starts_at <= when < self.ends_at
 
 
 @dataclass(slots=True)

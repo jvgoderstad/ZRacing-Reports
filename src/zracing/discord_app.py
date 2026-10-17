@@ -43,11 +43,23 @@ COMMANDS: list[dict[str, Any]] = [
     },
     {
         "name": "profile",
-        "description": "Season record, Clean, and last 5 races",
+        "description": "All-time record and last 5 races",
         "options": [
             {
                 "name": "member",
                 "description": "Whose profile to show — defaults to you",
+                "type": USER,
+                "required": False,
+            }
+        ],
+    },
+    {
+        "name": "records",
+        "description": "Personal bests: best finish, 20m/5m/1m power, W/kg",
+        "options": [
+            {
+                "name": "member",
+                "description": "Whose records to show — defaults to you",
                 "type": USER,
                 "required": False,
             }
@@ -65,17 +77,42 @@ COMMANDS: list[dict[str, Any]] = [
             }
         ],
     },
-    {"name": "standings", "description": "Season table"},
-    {"name": "season", "description": "Current season status"},
     {
-        "name": "recheck",
-        "description": "Force a re-poll of one race",
+        "name": "standings",
+        "description": "Table for a race series, or every series and its leader",
+        "options": [
+            {
+                "name": "series",
+                "description": "Which series — start typing to pick one",
+                "type": STRING,
+                "required": False,
+                "autocomplete": True,
+            }
+        ],
+    },
+    {
+        "name": "race",
+        "description": "Every member in one race, in finishing order",
         "options": [
             {
                 "name": "race",
-                "description": "ZwiftPower event id, as shown on the card",
+                "description": "Start typing the race name, or paste its id from a card",
                 "type": STRING,
                 "required": True,
+                "autocomplete": True,
+            }
+        ],
+    },
+    {
+        "name": "recheck",
+        "description": "Force a re-poll of one of your races",
+        "options": [
+            {
+                "name": "race",
+                "description": "Start typing the race name, or paste its id from the card",
+                "type": STRING,
+                "required": True,
+                "autocomplete": True,
             }
         ],
     },

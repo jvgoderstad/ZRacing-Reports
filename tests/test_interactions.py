@@ -137,9 +137,9 @@ def test_profile_of_another_member_uses_the_resolved_name(commands):
     assert "sondre" in text(dispatch(payload, handlers))
 
 
-def test_standings_and_season_answer_publicly(commands):
+def test_standings_profile_and_records_answer_publicly(commands):
     handlers, _ = commands
-    for name in ("standings", "season"):
+    for name in ("standings", "profile", "records"):
         response = dispatch(interaction(name), handlers)
         assert "flags" not in response["data"]
 
@@ -277,4 +277,88 @@ def test_help_shows_required_and_optional_options(commands):
     body = text(dispatch(interaction("help"), handlers))
     assert "`/link <zwift_id> [member]`" in body
     assert "`/h2h <member>`" in body
-    assert "`/standings` —" in body
+    assert "`/standings [series]`" in body
+    assert "`/help` —" in body
+
+
+# -- series standings, records, race, autocomplete --------------------------------
+
+
+def series_store(commands, members):
+    handlers, store = commands
+    store.save_result(make_stored(members[0], race_id="10", zp_points=40.0,
+                                  event_title="NCF eCUP 26/27 - Sesong 1 - Runde 1 - Sc - H"))
+    store.save_result(make_stored(members[1], race_id="10", zwift_id=1002, zp_points=55.0,
+                                  position_cat=2,
+                                  event_title="NCF eCUP 26/27 - Sesong 1 - Runde 1 - Sc - H"))
+    return handlers
+
+
+def test_standings_without_a_series_lists_every_series(commands, members):
+    handlers = series_store(commands, members)
+    body = text(dispatch(interaction("standings"), handlers))
+    assert "**NCF eCUP 26/27 - Sesong 1**" in body
+    assert "leader sondre 55 pts" in body
+
+
+def test_standings_for_one_series(commands, members):
+    handlers = series_store(commands, members)
+    payload = interaction("standings", [{"name": "series", "value": "ncf"}])
+    body = text(dispatch(payload, handlers))
+    assert body.index("sondre") < body.index("jorgen")
+    assert "ZHR Morning Race" not in body
+
+
+def test_unknown_series_is_said_privately(commands, members):
+    handlers = series_store(commands, members)
+    response = dispatch(interaction("standings", [{"name": "series", "value": "tour"}]), handlers)
+    assert "No series matching" in text(response)
+    assert response["data"]["flags"] == EPHEMERAL
+
+
+def test_records_for_yourself(commands):
+    handlers, _ = commands
+    body = text(dispatch(interaction("records"), handlers))
+    assert "jorgen — records" in body and "5m" in body
+
+
+def test_race_by_id_and_by_name(commands, members):
+    handlers = series_store(commands, members)
+    by_id = text(dispatch(interaction("race", [{"name": "race", "value": "10"}]), handlers))
+    by_name = text(dispatch(interaction("race", [{"name": "race", "value": "ecup"}]), handlers))
+    assert by_id == by_name
+    # Same finish time, so the better placing (sondre, P2) goes first.
+    assert by_id.index("sondre") < by_id.index("jorgen")
+    assert "zwiftpower.com/events.php?zid=10" in by_id
+
+
+def autocomplete_payload(name, option, value, user_id=1):
+    return {
+        "type": 4,
+        "data": {"name": name, "options": [{"name": option, "value": value, "focused": True}]},
+        "member": {"user": {"id": str(user_id), "username": "jorgen"}},
+    }
+
+
+def test_series_autocomplete(commands, members):
+    handlers = series_store(commands, members)
+    response = dispatch(autocomplete_payload("standings", "series", "ncf"), handlers)
+    assert response["type"] == 8
+    assert response["data"]["choices"] == [
+        {"name": "NCF eCUP 26/27 - Sesong 1", "value": "NCF eCUP 26/27 - Sesong 1"}
+    ]
+
+
+def test_recheck_autocomplete_offers_only_your_races(commands, members):
+    handlers, store = commands
+    store.save_result(make_stored(members[1], race_id="77", zwift_id=1002,
+                                  event_title="Sondre Only"))
+    choices = dispatch(autocomplete_payload("recheck", "race", ""), handlers)["data"]["choices"]
+    assert [c["value"] for c in choices] == ["4488123"]
+
+
+def test_recheck_accepts_a_typed_name(commands):
+    handlers, store = commands
+    response = dispatch(interaction("recheck", [{"name": "race", "value": "morning"}]), handlers)
+    assert "queued" in text(response)
+    assert store.get_result("4488123", 1001).recheck_requested

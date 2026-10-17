@@ -12,7 +12,6 @@ from zracing.bot.cards import Card
 from zracing.config import Config, utcnow
 from zracing.models import Flag, RaceDetection, Status, StoredResult
 from zracing.poller import Poller
-from zracing.seasons import current_season
 from zracing.storage.memory import MemoryStore
 
 
@@ -58,8 +57,8 @@ class FakePublisher:
 
 @pytest.fixture
 def config():
-    # These tests run against the real clock, so the season has to contain it.
-    return Config(season_start=utcnow() - timedelta(days=60), season_weeks=52)
+    # The digest has its own tests; keep it out of the cycles below.
+    return Config(digest_weekday=-1)
 
 
 @pytest.fixture
@@ -301,9 +300,10 @@ async def test_both_members_in_one_race_get_the_beat_line(store, config):
         },
     )
     await poller.run_cycle()
-    assert len(publisher.posted) == 2
-    assert "Beat @sondre by 4s" in publisher.posted[0].as_text()
-    assert "Beat @" not in publisher.posted[1].as_text()
+    member_cards = [card for card in publisher.posted if not card.title.startswith("👥")]
+    assert len(member_cards) == 2
+    assert "Beat @sondre by 4s" in member_cards[0].as_text()
+    assert "Beat @" not in member_cards[1].as_text()
 
 
 async def test_a_requested_recheck_beats_the_schedule_and_final(store, config):
@@ -371,8 +371,129 @@ async def test_a_rechecked_race_keeps_its_place_in_the_standings(store, config, 
     assert stored.result.event_title == "ZHR Morning Race"
     assert "ZHR Morning Race" in publisher.edited[-1][1].as_text()
 
-    season = current_season(config)
-    table = standings(members, store.all_results(), season, config)
+    table = standings(members, store.all_results())
     jorgen = next(s for s in table if s.member.display_name == "jorgen")
     assert jorgen.races == 1
     assert jorgen.zp_points == 18.0
+
+
+# -- group cards ----------------------------------------------------------------
+
+
+def two_in_one_race(started, second_time=3004.0):
+    return {
+        ("4488123", 1001): make_result(started_at=started, finish_time_s=3000.0),
+        ("4488123", 1002): make_result(
+            zwift_id=1002, started_at=started, finish_time_s=second_time, position_cat=6
+        ),
+    }
+
+
+async def test_a_shared_race_gets_one_group_card(store, config):
+    started = utcnow() - timedelta(hours=1)
+    poller, _, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started), detection(zwift_id=1002, started_at=started)],
+        results=two_in_one_race(started),
+    )
+    report = await poller.run_cycle()
+    groups = [card for card in publisher.posted if card.title.startswith("👥")]
+    assert len(groups) == 1 and report.group_cards == 1
+    assert store.get_state("group:4488123")["message_id"] == 1003
+
+    await poller.run_cycle()
+    assert len([c for c in publisher.posted if c.title.startswith("👥")]) == 1
+
+
+async def test_a_race_ridden_alone_gets_no_group_card(store, config):
+    started = utcnow() - timedelta(hours=1)
+    poller, _, publisher = make_poller(
+        store, config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): make_result(started_at=started)},
+    )
+    await poller.run_cycle()
+    assert not any(card.title.startswith("👥") for card in publisher.posted)
+
+
+async def test_a_revision_patches_the_group_card_too(store, config):
+    started = utcnow() - timedelta(hours=3)
+    poller, provider, publisher = make_poller(
+        store,
+        config,
+        detections=[detection(started_at=started), detection(zwift_id=1002, started_at=started)],
+        results=two_in_one_race(started),
+    )
+    await poller.run_cycle()
+    provider.results[("4488123", 1002)] = replace(
+        provider.results[("4488123", 1002)], finish_time_s=2990.0
+    )
+    await poller.run_cycle()  # +2h re-check is due: sondre now beat jorgen
+
+    group_edits = [(mid, card) for mid, card in publisher.edited if card.title.startswith("👥")]
+    assert group_edits and group_edits[-1][0] == 1003
+    text = group_edits[-1][1].as_text()
+    assert text.index("sondre") < text.index("jorgen")
+
+
+# -- personal bests -------------------------------------------------------------
+
+
+async def test_a_new_best_is_flagged_on_the_card(store, config):
+    earlier = utcnow() - timedelta(days=5)
+    store.save_result(
+        StoredResult(
+            result=make_result(race_id="1", started_at=earlier, peak_5m=331, is_final=True),
+            member=store.get_member_by_zwift_id(1001),
+            discord_message_id=1,
+        )
+    )
+    started = utcnow() - timedelta(hours=1)
+    poller, _, publisher = make_poller(
+        store, config,
+        detections=[detection(started_at=started)],
+        results={("4488123", 1001): make_result(started_at=started, peak_5m=348)},
+    )
+    await poller.run_cycle()
+    assert "🔥 PB  5m 348 W (was 331 W)" in publisher.posted[0].as_text()
+
+
+# -- weekly digest --------------------------------------------------------------
+
+
+async def test_the_digest_posts_once_a_week(store, monkeypatch):
+    from datetime import UTC, datetime
+
+    import zracing.poller as poller_module
+
+    monday = datetime(2026, 10, 19, 8, 0, tzinfo=UTC)
+    monkeypatch.setattr(poller_module, "utcnow", lambda: monday)
+    store.save_result(
+        StoredResult(
+            result=make_result(race_id="1", started_at=monday - timedelta(days=2), is_final=True),
+            member=store.get_member_by_zwift_id(1001),
+            discord_message_id=1,
+        )
+    )
+    poller, _, publisher = make_poller(store, Config(), detections=[])
+    await poller.run_cycle()
+    await poller.run_cycle()
+    digests = [card for card in publisher.posted if card.title.startswith("📅")]
+    assert len(digests) == 1
+    assert "Week 42 recap" in digests[0].title
+    assert "1 race by 1 rider" in digests[0].as_text()
+    assert store.get_state("digest") == {"week": "2026-W43"}
+
+
+async def test_no_digest_before_the_hour(store, monkeypatch):
+    from datetime import UTC, datetime
+
+    import zracing.poller as poller_module
+
+    monkeypatch.setattr(
+        poller_module, "utcnow", lambda: datetime(2026, 10, 19, 6, 59, tzinfo=UTC)
+    )
+    poller, _, publisher = make_poller(store, Config(), detections=[])
+    await poller.run_cycle()
+    assert store.get_state("digest") == {}

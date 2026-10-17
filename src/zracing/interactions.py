@@ -33,9 +33,11 @@ log = logging.getLogger(__name__)
 
 PING = 1
 APPLICATION_COMMAND = 2
+APPLICATION_COMMAND_AUTOCOMPLETE = 4
 
 PONG = 1
 CHANNEL_MESSAGE_WITH_SOURCE = 4
+AUTOCOMPLETE_RESULT = 8
 
 EPHEMERAL = 1 << 6
 
@@ -120,10 +122,42 @@ def misconfigured(payload: dict[str, Any], missing: list[str]) -> dict[str, Any]
     )
 
 
+def autocomplete(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
+    """Suggestions while someone types an option marked `autocomplete`.
+
+    Discord sends these on every keystroke and expects an answer inside its
+    three seconds like any other interaction; a failure here must answer with
+    no suggestions rather than an error.
+    """
+    data = payload.get("data") or {}
+    focused = next((o for o in data.get("options") or [] if o.get("focused")), {})
+    query = str(focused.get("value") or "")
+    user_id, _ = _invoker(payload)
+    try:
+        if data.get("name") == "standings":
+            choices = commands.series_choices(query)
+        elif data.get("name") == "race":
+            choices = commands.race_choices(query)
+        elif data.get("name") == "recheck":
+            choices = commands.race_choices(query, discord_id=user_id)
+        else:
+            choices = []
+    except Exception:
+        log.exception("autocomplete for %s failed", data.get("name"))
+        choices = []
+    return {
+        "type": AUTOCOMPLETE_RESULT,
+        "data": {"choices": [{"name": label, "value": value} for label, value in choices]},
+    }
+
+
 def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
     """Turn one verified interaction into the JSON body Discord expects."""
     if payload.get("type") == PING:
         return {"type": PONG}
+
+    if payload.get("type") == APPLICATION_COMMAND_AUTOCOMPLETE:
+        return autocomplete(payload, commands)
 
     if payload.get("type") != APPLICATION_COMMAND:
         return _message(Reply("Not something this bot knows how to do.", ephemeral=True))
@@ -146,23 +180,24 @@ def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
                 )
             return _message(commands.link(user_id, display_name, zwift_id))
 
-        if name == "profile":
+        if name in ("profile", "records"):
+            show = commands.profile if name == "profile" else commands.records
             target = _option(data, "member")
             if target:
-                return _message(commands.profile(int(target), _resolved_name(payload, int(target))))
-            return _message(commands.profile(user_id, display_name))
+                return _message(show(int(target), _resolved_name(payload, int(target))))
+            return _message(show(user_id, display_name))
 
         if name == "h2h":
             return _message(commands.h2h(user_id, int(_option(data, "member"))))
 
         if name == "standings":
-            return _message(commands.standings())
+            return _message(commands.standings(_option(data, "series")))
+
+        if name == "race":
+            return _message(commands.race(str(_option(data, "race"))))
 
         if name == "help":
             return _message(commands.help())
-
-        if name == "season":
-            return _message(commands.season())
 
         if name == "recheck":
             return _message(commands.request_recheck(user_id, str(_option(data, "race"))))

@@ -107,10 +107,10 @@ def _notes(row: dict[str, Any]) -> str:
 def read_flags(row: dict[str, Any]) -> tuple[tuple[Flag, ...], tuple[str, ...]]:
     """Derive review flags from a result row.
 
-    Returns the flags we score against plus any free-text marker ZwiftPower
-    attached, which the card shows and the rating ignores. Unknown markers must
-    never silently become a penalty — a rider losing Clean to a note nobody
-    understands is worse than a missed flag.
+    Returns the flags we recognise plus any free-text marker ZwiftPower
+    attached, which the card shows verbatim. Unknown markers must never be
+    guessed into a sanction — a card calling someone disqualified over a note
+    nobody understands is worse than a missed flag.
     """
     flags: list[Flag] = []
     extra: list[str] = []

@@ -7,8 +7,7 @@
 -- The velo_* columns ship nullable in phase 1 and stay empty until a
 -- ZwiftRacing key exists. Cheaper than a migration later.
 --
--- Seasons are not stored: they are computed from SEASON_START and
--- SEASON_WEEKS (see src/zracing/seasons.py).
+-- Series are not stored: they are read off event names (src/zracing/series.py).
 
 create table if not exists members (
   id            bigserial primary key,
@@ -76,7 +75,8 @@ create index if not exists results_requested_idx on results (recheck_requested)
   where recheck_requested;
 
 -- Poller bookkeeping that must survive between runs. Each poll cycle is a
--- fresh process on GitHub Actions; the watchdog's dead-cycle count lives here.
+-- fresh process on GitHub Actions; the watchdog's dead-cycle count, each group
+-- card's message id and the last weekly recap live here.
 create table if not exists poller_state (
   key         text        primary key,
   value       jsonb       not null default '{}',
@@ -98,7 +98,7 @@ alter table races        enable row level security;
 alter table results      enable row level security;
 alter table poller_state enable row level security;
 
--- Retired tables, from before seasons were computed and Clean was recomputed
--- on read. Nothing reads them; uncomment to tidy up an older project.
+-- Retired tables, from when the bot had seasons and a Clean rating. Nothing
+-- reads them; uncomment to tidy up an older project.
 -- drop table if exists ratings;
 -- drop table if exists seasons;

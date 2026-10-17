@@ -12,9 +12,14 @@ from dataclasses import dataclass
 from zracing.bot import views
 from zracing.config import Config, utcnow
 from zracing.models import Member
+from zracing.ratings.records import records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
-from zracing.seasons import current_season
+from zracing.series import by_series
+from zracing.series import find as find_series
 from zracing.storage.base import Store
+
+MAX_CHOICES = 25
+"""Discord's limit on autocomplete suggestions."""
 
 
 @dataclass(slots=True)
@@ -52,20 +57,19 @@ class Commands:
             ephemeral=True,
         )
 
-    # -- /profile -------------------------------------------------------------
+    # -- /profile and /records ------------------------------------------------
 
     def profile(self, discord_id: int, display_name: str) -> Reply:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
-        summary = profile_summary(
-            member,
-            self.store.list_members(),
-            self.store.all_results(),
-            current_season(self.config),
-            self.config,
-        )
-        return Reply(views.profile_text(summary))
+        return Reply(views.profile_text(profile_summary(member, self.store.all_results())))
+
+    def records(self, discord_id: int, display_name: str) -> Reply:
+        member = self.store.get_member_by_discord_id(discord_id)
+        if member is None:
+            return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
+        return Reply(views.records_text(records(member, self.store.all_results())))
 
     # -- /h2h -----------------------------------------------------------------
 
@@ -79,16 +83,43 @@ class Commands:
         record = head_to_head(mine, theirs, self.store.all_results())
         return Reply(views.h2h_text(record))
 
-    # -- /standings -----------------------------------------------------------
+    # -- /standings ----------------------------------------------------------
 
-    def standings(self) -> Reply:
-        season = current_season(self.config)
-        table = standings(
-            self.store.list_members(), self.store.all_results(), season, self.config
-        )
-        return Reply(views.standings_table(table, season))
+    def standings(self, series: str | None = None) -> Reply:
+        """One series' table, or with no series named, every series and its leader."""
+        members = self.store.list_members()
+        groups = by_series(self.store.all_results())
+        if not series:
+            overview = [(name, standings(members, results)) for name, results in groups.items()]
+            return Reply(views.series_overview(overview))
+        matches = find_series(series, groups)
+        if not matches:
+            return Reply(f"No series matching “{series}”. Try `/standings` on its own.", True)
+        if len(matches) > 1:
+            listed = "\n".join(f"• {name}" for name in matches[:15])
+            return Reply(f"“{series}” matches several series:\n{listed}", ephemeral=True)
+        name = matches[0]
+        return Reply(views.standings_table(standings(members, groups[name]), name))
 
-    # -- /season --------------------------------------------------------------
+    # -- /race ----------------------------------------------------------------
+
+    def race(self, query: str) -> Reply:
+        """Every member in one race, by race id or part of its name."""
+        query = query.strip()
+        results = self.store.results_for_race(query) if query.isdigit() else []
+        if not results:
+            wanted = query.casefold()
+            named = [
+                s for s in self.store.all_results()  # newest first
+                if wanted and wanted in (s.result.event_title or "").casefold()
+            ]
+            if named:
+                results = self.store.results_for_race(named[0].race_id)
+        if not results:
+            return Reply(f"No member has a stored result for “{query}”.", ephemeral=True)
+        return Reply(views.race_text(results))
+
+    # -- /help ----------------------------------------------------------------
 
     def help(self) -> Reply:
         from zracing.discord_app import COMMANDS
@@ -97,11 +128,35 @@ class Commands:
             views.help_text(COMMANDS, self.config.poll_interval_minutes), ephemeral=True
         )
 
-    def season(self) -> Reply:
-        season = current_season(self.config)
+    # -- autocomplete ---------------------------------------------------------
+
+    def series_choices(self, query: str) -> list[tuple[str, str]]:
+        """(label, value) pairs for the series option, latest series first."""
+        names = list(by_series(self.store.all_results()))
+        if query:
+            names = find_series(query, names)
+        return [(name[:100], name[:100]) for name in names[:MAX_CHOICES]]
+
+    def race_choices(self, query: str, discord_id: int | None = None) -> list[tuple[str, str]]:
+        """(label, race id) pairs, newest first; only the invoker's races when
+        `discord_id` is given, which is what `/recheck` wants."""
         results = self.store.all_results()
-        counted = [s for s in results if season is None or season.contains(s.result.started_at)]
-        return Reply(views.season_text(season, len(counted)))
+        if discord_id is not None:
+            member = self.store.get_member_by_discord_id(discord_id)
+            results = [s for s in results if member and s.result.zwift_id == member.zwift_id]
+        wanted = query.casefold().strip()
+        choices: dict[str, str] = {}
+        for stored in results:
+            result = stored.result
+            label = (
+                f"{result.started_at:%d %b} · " if result.started_at else ""
+            ) + (result.event_title or f"Race {result.race_id}")
+            if wanted and wanted not in label.casefold() and wanted not in result.race_id:
+                continue
+            choices.setdefault(result.race_id, label[:100])
+            if len(choices) == MAX_CHOICES:
+                break
+        return [(label, race_id) for race_id, label in choices.items()]
 
     # -- /recheck -------------------------------------------------------------
 
@@ -115,6 +170,11 @@ class Commands:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply("Link a Zwift id first — `/link`.", ephemeral=True)
+        race_id = race_id.strip()
+        if not race_id.isdigit():
+            # Typed a name without picking a suggestion: take the best match.
+            matches = self.race_choices(race_id, discord_id=discord_id)
+            race_id = matches[0][1] if matches else race_id
         if not self.store.mark_due(race_id, member.zwift_id):
             return Reply(f"No stored result for race `{race_id}`.", ephemeral=True)
         return Reply(

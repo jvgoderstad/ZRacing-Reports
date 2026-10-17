@@ -6,7 +6,6 @@ reading logs. It only reads: nothing is posted, written or registered.
 
     Settings        every variable the poller and setup need
     Supabase        the key is the secret one, and the tables exist
-    Season          which one is running
     Webhooks        both URLs resolve to a real webhook
     Discord         bot token, guild membership, and the Vercel endpoint —
                     including whether Vercel holds the right public key
@@ -26,7 +25,6 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from zracing.config import Config, utcnow
-from zracing.seasons import current_season
 
 TABLES = ("members", "races", "results", "poller_state")
 
@@ -54,7 +52,6 @@ def run(config: Config, zwift_id: int | None = None, out: Callable[[str], None] 
     report = Report(_out=out)
     _settings(config, report)
     _supabase(config, report)
-    _season(config, report)
     _webhooks(config, report)
     _discord(config, report)
     _zwiftpower(config, zwift_id, report)
@@ -157,22 +154,6 @@ def _supabase(config: Config, report: Report) -> None:
         report.add(OK, f"{len(members)} linked: {names}")
     else:
         report.add(WARN, "nobody is linked yet", "each member runs /link <zwift-id> in Discord")
-
-
-# -- season -------------------------------------------------------------------
-
-
-def _season(config: Config, report: Report) -> None:
-    report.section("Season")
-    season = current_season(config)
-    if season is None:
-        report.add(WARN, f"Season 1 starts {config.season_start:%d %b %Y}", "or set SEASON_START")
-        return
-    report.add(
-        OK,
-        f"{season.name}: {season.starts_at:%d %b} → {season.ends_at:%d %b}, "
-        f"{season.days_remaining} days left",
-    )
 
 
 # -- webhooks -----------------------------------------------------------------
