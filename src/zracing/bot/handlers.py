@@ -89,7 +89,12 @@ class Commands:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
         history = self._recent()
         text = views.profile_text(profile_summary(member, history))
-        url = image_url(self.config, "profile", version(text), rider=member.zwift_id)
+        # The power radar compares the member with everyone, so their bests count too.
+        radar = style(member, self.store.list_members(), history)
+        shown = [(d.name, round(d.wkg, 3), round(d.group_low, 3), round(d.group_best, 3))
+                 for d in radar.durations]
+        url = image_url(self.config, "profile", version(text, shown, radar.label),
+                        rider=member.zwift_id)
         return _image_reply(text, url, f"{member.display_name} — race history")
 
     def records(self, discord_id: int, display_name: str) -> Reply:

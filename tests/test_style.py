@@ -52,3 +52,13 @@ def test_needs_three_riders_and_ignores_bad_power():
     lone = Member(9, 1009, "anomaly")
     bad = rider(lone, FLAT, flags=(Flag.POWER_ANOMALY,))
     assert style(lone, [lone, *members], [bad, *history]).durations == []
+
+
+def test_radar_spreads_each_axis_from_the_groups_lowest_to_its_best():
+    from zracing.ratings.style import RADAR_FLOOR
+
+    members, history = group((13.0, 10.5, 7.5, 5.5, 4.3, 3.3, 2.7), FLAT, FLAT)
+    sprint = style(members[0], members, history).durations[0]  # 5s: best in the group
+    assert sprint.spread(sprint.wkg) == 1.0
+    assert sprint.spread(sprint.group_low) == RADAR_FLOOR
+    assert RADAR_FLOOR < sprint.spread(sprint.group_wkg) < 1.0

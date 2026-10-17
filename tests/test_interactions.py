@@ -448,3 +448,11 @@ def test_style_replies_with_an_image(imaged):
     embed = dispatch(interaction("style"), handlers)["data"]["embeds"][0]
     assert embed["title"] == "jorgen — rider style"
     assert "kind=style&rider=1001&v=" in embed["image"]["url"]
+
+
+def test_profile_image_url_moves_when_another_members_power_does(imaged, members):
+    handlers, store = imaged
+    first = dispatch(interaction("profile"), handlers)["data"]["embeds"][0]["image"]["url"]
+    store.save_result(make_stored(members[1], race_id="7", zwift_id=1002, peak_5s=1500))
+    second = dispatch(interaction("profile"), handlers)["data"]["embeds"][0]["image"]["url"]
+    assert first != second
