@@ -1,24 +1,23 @@
-# The scheduler: there is no always-on process, this is it.
-#
-# One poll cycle every 30 minutes: detect new races, card them, re-check the
-# open ones, patch anything that moved, and on Mondays post the weekly recap.
+# One poll cycle: detect new races, card them, re-check the open ones, patch
+# anything that moved, and post the weekly recap and monthly awards when due.
 # State lives in Supabase, so each run starts cold and picks up exactly where
 # the last one left off.
 #
-# Minutes: Actions bills each run rounded up to a whole minute, and a run here
-# takes well under one, so 48 runs a day is ~1,440 minutes a month — inside the
-# 2,000 free on a private repo. A 20-minute cadence would be ~2,160 and the
-# overrun is silent: the poller just stops. Keep the job under a minute.
+# Who starts it: a pg_cron job in Supabase, every 30 minutes at :07 and :37,
+# through the workflow_dispatch API (db/timer.sql). GitHub's own schedule
+# proved unreliable — it skipped hours of slots on this repository — so the
+# cron below is only a 3-hourly safety net in case the timer stops.
 #
-# :07 and :37 rather than :00 and :30 — GitHub's scheduler is busiest on the
-# hour and half hour, and runs queued then drift the most. Scheduled runs are
-# best-effort anyway and can be 5-20 minutes late under load, which is fine for
-# a post-race card but means the interval is a floor, not a promise.
+# Minutes: Actions bills each run rounded up to a whole minute, and a run here
+# takes well under one, so 48 timer runs plus 8 fallback runs a day is about
+# 1,700 minutes a month — inside the 2,000 free on a private repo. Keep the job
+# under a minute, and do not bring the fallback back to every 30 minutes: on
+# the days both fire, the overrun is silent and the poller just stops.
 name: poll
 
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "22 */3 * * *"
   workflow_dispatch:
     inputs:
       refresh_days:
