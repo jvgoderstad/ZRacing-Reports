@@ -37,8 +37,9 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 - Vercel requires this name
         kind = query.pop("kind", "")
         query.pop("v", None)
         try:
-            store = None if kind == "ping" else _get_store(Config.from_env())
-            body = render(kind, query, store)
+            config = Config.from_env()
+            store = None if kind == "ping" else _get_store(config)
+            body = render(kind, query, store, config.stats_window_days)
         except NotFound:
             self._plain(404, "nothing to draw")
             return

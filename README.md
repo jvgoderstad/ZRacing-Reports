@@ -178,6 +178,11 @@ is uploaded or stored. Each image URL carries a hash of what it shows, so a
 revised result gets a fresh image and an unchanged one comes from Discord's
 cache. With `PUBLIC_URL` empty the bot falls back to text cards.
 
+`/profile`, `/records`, `/h2h` and `/standings` count only the **last 90 days**
+of races (`STATS_WINDOW_DAYS`, 0 for everything stored), and each card says so.
+Older results stay stored; they just stop counting. Race cards still compare a
+result against everything stored when marking PBs.
+
 - **A card per finish**, as soon as ZwiftPower has the result — see below.
 - **A group card** when two or more members rode the same race: everyone in
   finishing order, with gaps. Posted when the second result lands and patched

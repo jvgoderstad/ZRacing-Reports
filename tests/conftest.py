@@ -13,7 +13,8 @@ RACE_START = datetime(2026, 8, 19, 6, 30, tzinfo=UTC)
 @pytest.fixture
 def config() -> Config:
     # Text replies by default; the image path has its own tests.
-    return Config(public_url="")
+    # Fixtures race on a fixed date, so the tests count every stored race.
+    return Config(public_url="", stats_window_days=0)
 
 
 @pytest.fixture

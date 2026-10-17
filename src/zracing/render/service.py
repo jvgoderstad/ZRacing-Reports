@@ -40,8 +40,12 @@ class NotFound(Exception):
     """Nothing to draw for these parameters."""
 
 
-def render(kind: str, params: dict[str, str], store: Store) -> bytes:
-    """Render one image from stored data. Raises NotFound or ValueError."""
+def render(kind: str, params: dict[str, str], store: Store, window_days: int = 90) -> bytes:
+    """Render one image from stored data. Raises NotFound or ValueError.
+
+    `window_days` limits the history cards (profile, records, h2h, standings)
+    to recent races, the same window the bot's replies use."""
+    from zracing.ratings.window import recent
     from zracing.render import images
 
     if kind == "ping":
@@ -66,12 +70,12 @@ def render(kind: str, params: dict[str, str], store: Store) -> bytes:
         member = store.get_member_by_zwift_id(int(params["rider"]))
         if member is None:
             raise NotFound
-        history = store.all_results()
+        history = recent(store.all_results(), window_days)
         if kind == "profile":
-            return images.profile_card(member, history)
+            return images.profile_card(member, history, days=window_days)
         from zracing.ratings.records import records
 
-        return images.records_card(records(member, history), history)
+        return images.records_card(records(member, history), history, days=window_days)
 
     if kind == "h2h":
         from zracing.ratings.standings import head_to_head
@@ -80,29 +84,31 @@ def render(kind: str, params: dict[str, str], store: Store) -> bytes:
         b = store.get_member_by_zwift_id(int(params["b"]))
         if a is None or b is None:
             raise NotFound
-        history = store.all_results()
-        return images.h2h_card(head_to_head(a, b, history), history)
+        history = recent(store.all_results(), window_days)
+        return images.h2h_card(head_to_head(a, b, history), history, days=window_days)
 
     if kind == "series":
         from zracing.ratings.standings import standings
         from zracing.series import by_series
 
         members = store.list_members()
-        groups = by_series(store.all_results())
+        groups = by_series(recent(store.all_results(), window_days))
         return images.series_overview_card(
-            [(name, results, standings(members, results)) for name, results in groups.items()])
+            [(name, results, standings(members, results)) for name, results in groups.items()],
+            days=window_days)
 
     if kind == "standings":
         from zracing.ratings.standings import standings
         from zracing.series import by_series
 
         name = params["series"]
-        groups = by_series(store.all_results())
+        groups = by_series(recent(store.all_results(), window_days))
         if name not in groups:
             raise NotFound
         results = groups[name]
         races = len({s.race_id for s in results})
-        return images.standings_card(name, standings(store.list_members(), results), races)
+        return images.standings_card(name, standings(store.list_members(), results), races,
+                                     days=window_days)
 
     # digest
     from zracing.digest import digest_data

@@ -103,12 +103,12 @@ def test_service_renders_from_the_store(members, race):
     store = MemoryStore(members=members)
     for stored in others:
         store.save_result(stored)
-    assert size(render("result", {"race": "4488123", "rider": "1001"}, store))[0] == 1000
-    assert size(render("group", {"race": "4488123"}, store))[0] == 1000
-    assert size(render("profile", {"rider": "1001"}, store))[0] == 1000
-    assert size(render("standings", {"series": "ZHR Morning Race"}, store))[0] == 1000
-    assert size(render("h2h", {"a": "1001", "b": "1002"}, store))[0] == 1000
-    assert size(render("series", {}, store))[0] == 1000
+    assert size(render("result", {"race": "4488123", "rider": "1001"}, store, 0))[0] == 1000
+    assert size(render("group", {"race": "4488123"}, store, 0))[0] == 1000
+    assert size(render("profile", {"rider": "1001"}, store, 0))[0] == 1000
+    assert size(render("standings", {"series": "ZHR Morning Race"}, store, 0))[0] == 1000
+    assert size(render("h2h", {"a": "1001", "b": "1002"}, store, 0))[0] == 1000
+    assert size(render("series", {}, store, 0))[0] == 1000
     assert size(render("ping", {}, None))[0] == 200
     with pytest.raises(NotFound):
         render("result", {"race": "999", "rider": "1001"}, store)

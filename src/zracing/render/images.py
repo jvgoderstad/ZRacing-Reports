@@ -21,6 +21,7 @@ from zracing.ratings.records import (
     power_counts,
 )
 from zracing.ratings.standings import Standing, beat_line
+from zracing.ratings.window import basis
 from zracing.render.canvas import (
     ACCENT,
     BAD,
@@ -132,6 +133,10 @@ def _footer(c: Canvas, left: str, right: str = "") -> None:
     if right:
         c.text(WIDTH - PAD, c.y, right, 20, fill=MUTED, anchor="ra")
     c.y += 26
+
+
+def _span(days: int) -> str:
+    return f"last {days} days" if days > 0 else "all stored races"
 
 
 def _curve_points(values: dict[str, float]) -> list[tuple[float, float]]:
@@ -301,7 +306,8 @@ def group_card(results: Sequence[StoredResult]) -> bytes:
 # -- profile --------------------------------------------------------------------
 
 
-def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 6) -> bytes:
+def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 6,
+                 days: int = 90) -> bytes:
     """Race history: headline numbers, two trends, the latest races as rows."""
     mine = sorted((s for s in results if s.result.zwift_id == member.zwift_id),
                   key=lambda s: s.result.started_at.timestamp() if s.result.started_at else 0)
@@ -309,7 +315,7 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
     places = [p for r in counted if (p := position(r))]
     wkgs = [w for r in counted if (w := _wkg(r))]
     c = Canvas()
-    _header(c, member.display_name, f"Race history · {len(mine)} races stored",
+    _header(c, member.display_name, f"Race history · {len(mine)} races · {_span(days)}",
             "zRacing Reports · profile")
     _chips(c, [
         (str(len(counted)), "races"),
@@ -336,7 +342,7 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
     if not mine:
         c.text(PAD, c.y, "No races recorded yet.", 26, fill=MUTED)
         c.y += 40
-    _footer(c, "Races since linking, plus 90 days of history", "zRacing Reports")
+    _footer(c, basis(days), "zRacing Reports")
     return c.png()
 
 
@@ -363,12 +369,12 @@ def _race_row(c: Canvas, result: RaceResult) -> None:
 # -- records --------------------------------------------------------------------
 
 
-def records_card(record: Records, results: Sequence[StoredResult]) -> bytes:
+def records_card(record: Records, results: Sequence[StoredResult], days: int = 90) -> bytes:
     """Bests since linking: finish, and the power profile with where each came from."""
     member = record.member
     mine = [s.result for s in results if s.result.zwift_id == member.zwift_id]
     c = Canvas()
-    _header(c, member.display_name, "Personal records · from races the bot has stored",
+    _header(c, member.display_name, f"Personal records · {_span(days)}",
             "zRacing Reports · records")
     _chips(c, [
         (str(record.races), "races"),
@@ -413,7 +419,7 @@ def records_card(record: Records, results: Sequence[StoredResult]) -> bytes:
     if not record.races:
         c.text(PAD, c.y, "No races recorded yet.", 26, fill=MUTED)
         c.y += 40
-    _footer(c, "Power ZwiftPower flagged as an anomaly never counts", "zRacing Reports")
+    _footer(c, f"{basis(days)} · anomaly-flagged power never counts", "zRacing Reports")
     return c.png()
 
 
@@ -454,7 +460,7 @@ def _wkg_curve(results: Sequence[RaceResult]) -> list[tuple[float, float]]:
     return points
 
 
-def h2h_card(record: HeadToHead, history: Sequence[StoredResult]) -> bytes:
+def h2h_card(record: HeadToHead, history: Sequence[StoredResult], days: int = 90) -> bytes:
     """Two riders: the scoreline, how they compare on everything stored, both
     power curves in W/kg, and every race they rode together."""
     a, b = record.member_a, record.member_b
@@ -488,8 +494,7 @@ def h2h_card(record: HeadToHead, history: Sequence[StoredResult]) -> bytes:
 
     if record.shared:
         _shared_races(c, record)
-    _footer(c, "Placings compare overall position · power from clean files only",
-            "zRacing Reports")
+    _footer(c, f"{basis(days)} · placings compare overall position", "zRacing Reports")
     return c.png()
 
 
@@ -629,13 +634,14 @@ def _shared_races(c: Canvas, record: HeadToHead) -> None:
 # -- standings ------------------------------------------------------------------
 
 
-def standings_card(series_name: str, table: Sequence[Standing], races: int) -> bytes:
+def standings_card(series_name: str, table: Sequence[Standing], races: int,
+                   days: int = 90) -> bytes:
     """One series' table, ranked on ZwiftPower points."""
     c = Canvas()
     riders = len(table)
     _header(c, series_name,
             f"{races} race{'s' if races != 1 else ''} · {riders} rider{'s' if riders != 1 else ''}"
-            " · ranked on ZwiftPower points", "zRacing Reports · standings")
+            f" · ZwiftPower points · {_span(days)}", "zRacing Reports · standings")
     rated = any(s.velo_gained is not None for s in table)
     top = max((abs(s.velo_gained or 0) if rated else s.zp_points) for s in table) if table else 0
     row_h = 78
@@ -667,18 +673,18 @@ def standings_card(series_name: str, table: Sequence[Standing], races: int) -> b
         c.text(PAD + INNER / 2, c.y + 110, "No races in this series yet", 26, fill=MUTED,
                anchor="ma")
     c.y += h + GAP
-    _footer(c, "Ties go to the better best finish", "zRacing Reports")
+    _footer(c, f"{basis(days)} · ties go to the better best finish", "zRacing Reports")
     return c.png()
 
 
 def series_overview_card(series: Sequence[tuple[str, Sequence[StoredResult], Sequence[Standing]]],
-                         limit: int = 12) -> bytes:
+                         limit: int = 12, days: int = 90) -> bytes:
     """Every series the group has raced, latest first: a tile each with its top three."""
     c = Canvas()
     races = len({s.race_id for _, results, _ in series for s in results})
     _header(c, "Series",
-            f"{len(series)} series · {races} race{'s' if races != 1 else ''} · ranked on "
-            "ZwiftPower points", "zRacing Reports · standings")
+            f"{len(series)} series · {races} race{'s' if races != 1 else ''} · {_span(days)}",
+            "zRacing Reports · standings")
     if not series:
         c.text(PAD, c.y, "No races recorded yet.", 26, fill=MUTED)
         c.y += 40
@@ -690,7 +696,8 @@ def series_overview_card(series: Sequence[tuple[str, Sequence[StoredResult], Seq
     rows = (min(len(series), limit) + 1) // 2
     c.y += rows * (tile_h + GAP)
     more = f"…and {len(series) - limit} more · " if len(series) > limit else ""
-    _footer(c, f"{more}/standings series:<name> for the full table", "zRacing Reports")
+    _footer(c, f"{basis(days)} · {more}/standings series:<name> for the table",
+            "zRacing Reports")
     return c.png()
 
 

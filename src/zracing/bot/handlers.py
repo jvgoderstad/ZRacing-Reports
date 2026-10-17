@@ -15,6 +15,7 @@ from zracing.config import Config, utcnow
 from zracing.models import Member
 from zracing.ratings.records import position, records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
+from zracing.ratings.window import recent
 from zracing.render.service import image_url, version
 from zracing.series import by_series
 from zracing.series import find as find_series
@@ -73,13 +74,17 @@ class Commands:
             ephemeral=True,
         )
 
+    def _recent(self):
+        """The results the history replies count: the stats window."""
+        return recent(self.store.all_results(), self.config.stats_window_days)
+
     # -- /profile and /records ------------------------------------------------
 
     def profile(self, discord_id: int, display_name: str) -> Reply:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
-        history = self.store.all_results()
+        history = self._recent()
         text = views.profile_text(profile_summary(member, history))
         url = image_url(self.config, "profile", version(text), rider=member.zwift_id)
         return _image_reply(text, url, f"{member.display_name} — race history")
@@ -88,7 +93,7 @@ class Commands:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
-        text = views.records_text(records(member, self.store.all_results()))
+        text = views.records_text(records(member, self._recent()))
         url = image_url(self.config, "records", version(text), rider=member.zwift_id)
         return _image_reply(text, url, f"{member.display_name} — records")
 
@@ -101,7 +106,7 @@ class Commands:
             return Reply("Both riders need to be linked first — `/link`.", ephemeral=True)
         if mine.zwift_id == theirs.zwift_id:
             return Reply("You are, reliably, exactly as fast as yourself.", ephemeral=True)
-        history = self.store.all_results()
+        history = self._recent()
         record = head_to_head(mine, theirs, history)
         text = views.h2h_text(record)
         # The image also compares both riders' whole history, so any new or
@@ -117,7 +122,7 @@ class Commands:
     def standings(self, series: str | None = None) -> Reply:
         """One series' table, or with no series named, every series and its leader."""
         members = self.store.list_members()
-        groups = by_series(self.store.all_results())
+        groups = by_series(self._recent())
         if not series:
             overview = [(name, standings(members, results)) for name, results in groups.items()]
             text = views.series_overview(overview)
@@ -174,7 +179,7 @@ class Commands:
 
     def series_choices(self, query: str) -> list[tuple[str, str]]:
         """(label, value) pairs for the series option, latest series first."""
-        names = list(by_series(self.store.all_results()))
+        names = list(by_series(self._recent()))
         if query:
             names = find_series(query, names)
         return [(name[:100], name[:100]) for name in names[:MAX_CHOICES]]

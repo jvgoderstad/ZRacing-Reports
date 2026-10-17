@@ -373,7 +373,7 @@ def imaged(members):
 
     store = MemoryStore(members=members)
     store.save_result(make_stored(members[0]))
-    return Commands(store, Config(public_url="https://z.example")), store
+    return Commands(store, Config(public_url="https://z.example", stats_window_days=0)), store
 
 
 def test_profile_replies_with_an_image_when_there_is_a_public_url(imaged):
