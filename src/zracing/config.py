@@ -70,6 +70,9 @@ class Config:
     backfill_window_hours: int = 48
     """How far back a race may be and still get a card. Stops a fresh link from
     dumping a rider's whole history into the channel."""
+    history_days: int = 90
+    """How far back a newly linked member's races are imported — stored for
+    profiles, records, series tables and PBs, but never carded. 0 turns it off."""
 
     # --- revision ------------------------------------------------------------
     recheck_offsets_hours: tuple[float, ...] = (2.0, 8.0, 24.0)

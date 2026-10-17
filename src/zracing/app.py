@@ -119,7 +119,10 @@ async def dry_run(config: Config, zwift_ids: list[int]) -> int:
     )
     poller = Poller(ZwiftPowerProvider(config), store, ConsolePublisher(), config)
     report = await poller.run_cycle()
-    print(f"\n{report.detections} detections, {report.posted} cards, {report.errors} errors\n")
+    print(
+        f"\n{report.detections} detections, {report.posted} cards, "
+        f"{report.imported} past races imported, {report.errors} errors\n"
+    )
     return 0
 
 

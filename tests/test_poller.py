@@ -497,3 +497,92 @@ async def test_no_digest_before_the_hour(store, monkeypatch):
     poller, _, publisher = make_poller(store, Config(), detections=[])
     await poller.run_cycle()
     assert store.get_state("digest") == {}
+
+
+# -- history import -------------------------------------------------------------
+
+
+def past(days):
+    return utcnow() - timedelta(days=days)
+
+
+async def test_a_new_members_recent_history_is_imported_without_cards(store, config):
+    races = {("1", 1001): make_result(race_id="1", started_at=past(10)),
+             ("2", 1001): make_result(race_id="2", started_at=past(60))}
+    poller, provider, publisher = make_poller(
+        store, config,
+        detections=[detection(race_id="1", started_at=past(10)),
+                    detection(race_id="2", started_at=past(60))],
+        results=races,
+    )
+    report = await poller.run_cycle()
+
+    assert report.imported == 2 and report.posted == 0
+    assert publisher.posted == []
+    imported = store.get_result("1", 1001)
+    assert imported.result.is_final and imported.result.status is Status.FINAL
+    assert imported.discord_message_id is None
+    assert store.get_state("history:1001")["days"] == 90
+    assert store.open_results() == []  # never re-checked
+
+
+async def test_history_is_imported_once(store, config):
+    poller, provider, _ = make_poller(
+        store, config,
+        detections=[detection(race_id="1", started_at=past(10))],
+        results={("1", 1001): make_result(race_id="1", started_at=past(10))},
+    )
+    await poller.run_cycle()
+    calls = len(provider.fetch_calls)
+    await poller.run_cycle()
+    assert len(provider.fetch_calls) == calls
+
+
+async def test_races_older_than_the_history_window_are_skipped(store, config):
+    poller, provider, _ = make_poller(
+        store, config,
+        detections=[detection(race_id="1", started_at=past(120))],
+        results={("1", 1001): make_result(race_id="1", started_at=past(120))},
+    )
+    await poller.run_cycle()
+    assert provider.fetch_calls == []
+    assert store.get_result("1", 1001) is None
+
+
+async def test_a_failed_import_is_retried(store, config):
+    class Flaky(type(make_poller(store, config)[1])):
+        fail = True
+
+        def fetch_result(self, race_id, member):
+            if self.fail:
+                raise RuntimeError("zwiftpower hiccup")
+            return super().fetch_result(race_id, member)
+
+    provider = Flaky(
+        detections=[detection(race_id="1", started_at=past(10))],
+        results={("1", 1001): make_result(race_id="1", started_at=past(10))},
+    )
+    poller = Poller(provider, store, FakePublisher(), config)
+    await poller.run_cycle()
+    assert store.get_state("history:1001") == {}
+
+    provider.fail = False
+    await poller.run_cycle()
+    assert store.get_result("1", 1001) is not None
+    assert store.get_state("history:1001")
+
+
+async def test_a_member_with_no_profile_this_cycle_is_not_marked_done(store, config):
+    poller, _, _ = make_poller(store, config, detections=[])
+    await poller.run_cycle()
+    assert store.get_state("history:1001") == {}
+
+
+async def test_import_can_be_turned_off(store):
+    poller, provider, _ = make_poller(
+        store, Config(history_days=0, digest_weekday=-1),
+        detections=[detection(race_id="1", started_at=past(10))],
+        results={("1", 1001): make_result(race_id="1", started_at=past(10))},
+    )
+    await poller.run_cycle()
+    assert provider.fetch_calls == []

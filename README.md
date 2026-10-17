@@ -218,6 +218,12 @@ merges wrongly is a one-line fix.
 - A race first appears with provisional positions. Expect the card to move.
 - Races older than `BACKFILL_WINDOW_HOURS` (48 by default) are never carded, so
   linking a new member does not dump their history into the channel.
+- Instead, a newly linked member's last `HISTORY_DAYS` (90) of races are
+  **imported silently** on their first poll: stored as final, no cards, so
+  `/profile`, `/records`, `/standings` and PB comparisons have something to work
+  with from day one. One ZwiftPower request per race, once; that first poll
+  takes longer than a minute and bills accordingly. Set `HISTORY_DAYS=0` to
+  skip it.
 
 If two cycles in a row fail for everybody, the poller posts to the alerts
 channel rather than failing silently — the failure mode that otherwise looks

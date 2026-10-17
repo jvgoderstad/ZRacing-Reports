@@ -24,7 +24,7 @@ from typing import Protocol
 from zracing.bot.cards import Card, render_card, render_group_card
 from zracing.config import Config, utcnow
 from zracing.digest import build_digest
-from zracing.models import Member, RaceDetection, RaceResult, StoredResult
+from zracing.models import Member, RaceDetection, RaceResult, Status, StoredResult
 from zracing.providers.base import ResultsProvider
 from zracing.ratings.records import new_pbs
 from zracing.revision import apply_revision, is_due
@@ -34,6 +34,11 @@ log = logging.getLogger(__name__)
 
 WATCHDOG_KEY = "watchdog"
 DIGEST_KEY = "digest"
+
+
+def history_key(zwift_id: int) -> str:
+    """Marks a member whose race history has been imported."""
+    return f"history:{zwift_id}"
 
 
 def group_key(race_id: str) -> str:
@@ -59,6 +64,7 @@ class CycleReport:
     edited: int = 0
     finalised: int = 0
     group_cards: int = 0
+    imported: int = 0
     errors: int = 0
     touched: set[str] = field(default_factory=set)
     """Races whose member cards were posted or edited this cycle."""
@@ -98,16 +104,21 @@ class Poller:
         await self._digest(members)
         log.info(
             "cycle: %d detections, %d posted, %d rechecked, %d edited, %d final, "
-            "%d group, %d errors",
-            report.detections, report.posted, report.rechecked,
-            report.edited, report.finalised, report.group_cards, report.errors,
+            "%d group, %d imported, %d errors",
+            report.detections, report.posted, report.rechecked, report.edited,
+            report.finalised, report.group_cards, report.imported, report.errors,
         )
         return report
 
     async def _detect_and_post(self, members: list[Member], report: CycleReport) -> None:
         detections = await asyncio.to_thread(self.provider.poll_members, members)
         by_zwift_id = {member.zwift_id: member for member in members}
-        cutoff = utcnow() - timedelta(hours=self.config.backfill_window_hours)
+        now = utcnow()
+        cutoff = now - timedelta(hours=self.config.backfill_window_hours)
+        importing = await self._members_to_import(members)
+        history_cutoff = now - timedelta(days=self.config.history_days)
+        import_failed: set[int] = set()
+        seen: set[int] = set()
 
         # Fetch and store everything new before rendering anything. Two members
         # in the same race are detected in the same cycle, and a card that says
@@ -117,7 +128,14 @@ class Poller:
             member = by_zwift_id.get(detection.zwift_id)
             if member is None:
                 continue
-            if detection.started_at and detection.started_at < cutoff:
+            seen.add(member.zwift_id)
+            started = detection.started_at
+            if started and started < cutoff:
+                # Too old for a card. Stored silently, once, if this member's
+                # history has not been imported yet; otherwise ignored.
+                if member.zwift_id in importing and started >= history_cutoff:
+                    if not await self._import(member, detection, report):
+                        import_failed.add(member.zwift_id)
                 continue
             existing = await asyncio.to_thread(
                 self.store.get_result, detection.race_id, detection.zwift_id
@@ -143,14 +161,57 @@ class Poller:
                 report.errors += 1
                 log.exception("failed to card race %s", stored.race_id)
 
-    async def _store_new(self, member: Member, detection: RaceDetection) -> StoredResult | None:
+        # Only a member whose profile came back, and whose every import landed,
+        # is done; anyone else is retried next cycle, skipping what is stored.
+        for zwift_id in (importing & seen) - import_failed:
+            await asyncio.to_thread(
+                self.store.set_state,
+                history_key(zwift_id),
+                {"imported": now.isoformat(), "days": self.config.history_days},
+            )
+
+    async def _members_to_import(self, members: list[Member]) -> set[int]:
+        if self.config.history_days <= 0:
+            return set()
+        pending = set()
+        for member in members:
+            state = await asyncio.to_thread(self.store.get_state, history_key(member.zwift_id))
+            if not state.get("imported"):
+                pending.add(member.zwift_id)
+        return pending
+
+    async def _import(self, member: Member, detection: RaceDetection, report: CycleReport) -> bool:
+        """Store one past race as final, without a card. False if it failed."""
+        existing = await asyncio.to_thread(
+            self.store.get_result, detection.race_id, detection.zwift_id
+        )
+        if existing is not None:
+            return True
+        try:
+            stored = await self._store_new(member, detection, imported=True)
+        except Exception:
+            report.errors += 1
+            log.exception("failed to import race %s for %s", detection.race_id, member.display_name)
+            return False
+        if stored is not None:
+            report.imported += 1
+        return True
+
+    async def _store_new(
+        self, member: Member, detection: RaceDetection, imported: bool = False
+    ) -> StoredResult | None:
         result = await asyncio.to_thread(self.provider.fetch_result, detection.race_id, member)
         if result is None:
             # Detected, but the rider has no row in the result yet. Next cycle.
             log.info("race %s has no row for %s yet", detection.race_id, member.display_name)
             return None
+        result = _with_detection_metadata(result, detection)
+        if imported:
+            # Days old: ZwiftPower's review is long over, so never re-check it.
+            status = Status.FINAL if result.status is Status.PROVISIONAL else result.status
+            result = replace(result, is_final=True, status=status)
         stored = StoredResult(
-            result=_with_detection_metadata(result, detection),
+            result=result,
             member=member,
             last_checked_at=utcnow(),
         )
