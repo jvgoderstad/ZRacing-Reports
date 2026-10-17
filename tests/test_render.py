@@ -156,3 +156,12 @@ def test_service_renders_the_new_kinds(members, race):
         render("monthly", {"month": "2020-01-01"}, store, 0)
     with pytest.raises(ValueError):
         render("leaderboard", {"metric": "nope"}, store, 0)
+
+
+def test_a_new_design_gives_every_image_a_new_url(monkeypatch):
+    """Discord caches by URL for good: same data, new drawing code, new URL."""
+    import zracing.render.service as service
+
+    before = version("same data")
+    monkeypatch.setattr(service, "design", lambda: "redrawn")
+    assert version("same data") != before
