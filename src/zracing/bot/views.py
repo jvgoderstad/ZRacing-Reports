@@ -13,6 +13,7 @@ from zracing.ratings.form import Form
 from zracing.ratings.leaderboard import METRICS, Entry
 from zracing.ratings.records import POWER_METRICS, Records
 from zracing.ratings.standings import ProfileSummary, Standing
+from zracing.ratings.style import Style
 
 
 def standings_table(table: list[Standing], series: str) -> str:
@@ -180,4 +181,17 @@ def form_text(data: Form) -> str:
         lines.append(f"Average {data.recent_wkg:.2f} W/kg{change}")
     if data.recent_top is not None:
         lines.append(f"Average finish top {data.recent_top:.0f}%")
+    return "\n".join(lines)
+
+
+def style_text(data: Style) -> str:
+    name = data.member.display_name
+    if not data.durations:
+        return f"No race for **{name}** in the window has power and weight yet."
+    best, worst = data.strongest, data.weakest
+    lines = [f"**{name}** — {data.label}", data.blurb,
+             f"Strongest: {best.label} {100 * (best.ratio - 1):+.0f}% on the group "
+             f"(#{best.rank} of {best.of})",
+             f"Weakest: {worst.label} {100 * (worst.ratio - 1):+.0f}% "
+             f"(#{worst.rank} of {worst.of})"]
     return "\n".join(lines)

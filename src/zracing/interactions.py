@@ -189,11 +189,12 @@ def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
                 return _message(show(int(target), _resolved_name(payload, int(target))))
             return _message(show(user_id, display_name))
 
-        if name == "form":
+        if name in ("form", "style"):
+            show = commands.form if name == "form" else commands.style
             target = _option(data, "member")
             if target:
-                return _message(commands.form(int(target), _resolved_name(payload, int(target))))
-            return _message(commands.form(user_id, display_name))
+                return _message(show(int(target), _resolved_name(payload, int(target))))
+            return _message(show(user_id, display_name))
 
         if name == "leaderboard":
             return _message(commands.leaderboard(_option(data, "metric")))

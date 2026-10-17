@@ -102,6 +102,18 @@ COMMANDS: list[dict[str, Any]] = [
         ],
     },
     {
+        "name": "style",
+        "description": "Sprinter, puncheur or diesel: your power curve against the group's",
+        "options": [
+            {
+                "name": "member",
+                "description": "Whose style to show — defaults to you",
+                "type": USER,
+                "required": False,
+            }
+        ],
+    },
+    {
         "name": "h2h",
         "description": "Head-to-head record against another member",
         "options": [

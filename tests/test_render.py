@@ -165,3 +165,15 @@ def test_a_new_design_gives_every_image_a_new_url(monkeypatch):
     before = version("same data")
     monkeypatch.setattr(service, "design", lambda: "redrawn")
     assert version("same data") != before
+
+
+def test_style_card_and_service(members, race):
+    from zracing.ratings.style import style
+
+    _, others = race
+    assert size(images.style_card(style(members[0], members, others)))[0] == 1000
+    assert size(images.style_card(style(members[0], members, [])))[0] == 1000
+    store = MemoryStore(members=members)
+    for stored in others:
+        store.save_result(stored)
+    assert size(render("style", {"rider": "1001"}, store, 0))[0] == 1000

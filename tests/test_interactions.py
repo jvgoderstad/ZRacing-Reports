@@ -441,3 +441,10 @@ def test_form_needs_a_link(commands):
     handlers, _ = commands
     response = dispatch(interaction("form", user_id=99), handlers)
     assert "has not linked" in text(response)
+
+
+def test_style_replies_with_an_image(imaged):
+    handlers, _ = imaged
+    embed = dispatch(interaction("style"), handlers)["data"]["embeds"][0]
+    assert embed["title"] == "jorgen — rider style"
+    assert "kind=style&rider=1001&v=" in embed["image"]["url"]

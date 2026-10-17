@@ -1,4 +1,5 @@
-"""The image cards: race, group, profile, records, head-to-head, standings, recap.
+"""The image cards: race, group, profile, records, head-to-head, standings, style,
+leaderboard, form, monthly awards and the weekly recap.
 
 Each function takes stored data and returns PNG bytes. No I/O beyond that, so
 every card can be rendered in a test, or locally with sample data to look at.
@@ -28,6 +29,7 @@ from zracing.ratings.records import (
     race_wkg,
 )
 from zracing.ratings.standings import Standing, beat_line
+from zracing.ratings.style import Duration, Style
 from zracing.ratings.window import basis
 from zracing.render.canvas import (
     ACCENT,
@@ -899,6 +901,76 @@ def monthly_card(data: Monthly) -> bytes:
     c.y += ((len(data.awards) + 1) // 2) * (tile_h + GAP)
     _footer(c, "Built from stored results", "zRacing Reports")
     return c.png()
+
+
+# -- rider style ------------------------------------------------------------------
+
+STYLE_COLOURS = {"Sprinter": ACCENT, "Puncheur": GOOD, "Diesel": BLUE, "All-rounder": LABEL}
+
+
+def style_card(data: Style, days: int = 90) -> bytes:
+    """The shape of a rider's power curve against the group's average."""
+    c = Canvas()
+    _header(c, data.member.display_name,
+            f"Power profile against {data.riders} rider{'s' if data.riders != 1 else ''} · "
+            f"{_span(days)}", "zRacing Reports · rider style")
+    colour = STYLE_COLOURS[data.label]
+
+    h = 150
+    c.panel(PAD, c.y, INNER, h)
+    c.label(PAD + 24, c.y + 22, "Style")
+    c.text(PAD + 24, c.y + 52, data.label.upper() if data.durations else "NOT ENOUGH DATA",
+           46, "bold", fill=colour)
+    blurb = data.blurb if data.durations else "No race in the window has power and weight."
+    if data.durations and not data.enough_riders:
+        blurb = "Too few riders with power to compare against yet."
+    c.text(PAD + 24, c.y + 110, blurb, 22, fill=MUTED, max_width=INNER - 48)
+    c.y += h + GAP
+
+    if data.durations:
+        best, worst = data.strongest, data.weakest
+        _chips(c, [
+            (f"{best.label} {100 * (best.ratio - 1):+.0f}%",
+             f"strongest · #{best.rank} of {best.of}"),
+            (f"{worst.label} {100 * (worst.ratio - 1):+.0f}%",
+             f"weakest · #{worst.rank} of {worst.of}"),
+        ])
+        _style_bars(c, data.durations)
+        mine = [(secs, d.wkg) for name, _, secs in CURVE for d in data.durations if d.name == name]
+        group = [(secs, d.group_wkg) for name, _, secs in CURVE
+                 for d in data.durations if d.name == name]
+        c.chart(PAD, c.y, INNER, 360, "Best power curve · W/kg",
+                [Series(mine, colour, _short(data.member.display_name)),
+                 Series(group, MUTED, "Group average", dashed=True, dots=False, width=3)],
+                x_ticks=CURVE_TICKS, log_x=True, y_format=lambda v: f"{v:.1f}")
+        c.y += 360 + GAP
+    _footer(c, f"{basis(days)} · against the members, not the world", "zRacing Reports")
+    return c.png()
+
+
+def _style_bars(c: Canvas, durations: Sequence[Duration]) -> None:
+    """Each duration as a bar either side of the group average."""
+    row_h = 58
+    h = 74 + row_h * len(durations) + 6
+    c.panel(PAD, c.y, INNER, h)
+    c.label(PAD + 24, c.y + 22, "Against the group average")
+    mid = PAD + 470
+    half = 230
+    c.draw.line((mid, c.y + 64, mid, c.y + h - 14), fill=MUTED, width=2)
+    for i, d in enumerate(durations):
+        y = c.y + 74 + i * row_h
+        c.text(PAD + 24, y + 4, d.label, 24, "semibold", fill=MUTED)
+        c.text(PAD + 110, y + 2, f"{d.wkg:.1f}", 26, "bold")
+        c.text(PAD + 172, y + 6, f"W/kg · {d.watts} W", 19, fill=MUTED)
+        delta = d.ratio - 1
+        length = min(abs(delta) / 0.4, 1) * half
+        colour = GOOD if delta >= 0 else BAD
+        if length >= 2:
+            x0, x1 = (mid, mid + length) if delta >= 0 else (mid - length, mid)
+            c.draw.rounded_rectangle((x0, y + 8, x1, y + 26), radius=6, fill=colour)
+        c.text(mid + half + 30, y + 2, f"{100 * delta:+.0f}%", 26, "bold", fill=colour)
+        c.text(PAD + INNER - 24, y + 4, f"#{d.rank} of {d.of}", 22, fill=MUTED, anchor="ra")
+    c.y += h + GAP
 
 
 # -- weekly recap -----------------------------------------------------------------
