@@ -8,6 +8,8 @@ the start time:
     NCF eCUP 26/27 - Sesong 1 - Runde 1 - Sc - H     -> NCF eCUP 26/27 - Sesong 1
     Zwift Racing League 26/27: Fast & Fresh : Open…  -> Zwift Racing League 26/27: Fast & Fresh
     Tour de Zwift Stage 3: Watopia                   -> Tour de Zwift
+    Stage 2 - Makuri Madness - Urumaze               -> Makuri Madness
+    Stage 1 - Race - Tour of Watopia 2026            -> Tour of Watopia 2026
     PACK 1.5 Weekly Wind Down                        -> PACK 1.5 Weekly Wind Down
 
 A name with nothing to cut is its own series, which is right for a recurring
@@ -53,12 +55,33 @@ _TAG = re.compile(r"\s*[\(\[][^\)\]]{0,24}[\)\]]\s*$")
 
 _TRAILING = " -:|–—,/"
 
+# Zwift's own series lead with the stage and end with the route:
+# "Stage 2 - Makuri Madness - Urumaze". The counter comes off the front, a
+# bare "Race -" after it too, and the last part is the route.
+_LEADING = re.compile(
+    r"^(?:round|runde|stage|etappe|etapa|race|leg|week|uke|heat|day|dag)\s*\.?\s*#?\d+"
+    r"\s*[-:|–—]\s*",
+    re.IGNORECASE,
+)
+_GENERIC = re.compile(r"^(?:race|ride|group ride|event)\s*[-:|–—]\s*", re.IGNORECASE)
+_PARTS = re.compile(r"\s+[-|–—]\s+")  # " - " splits; "DURA-ACE" does not
+
+
+def _without_leading_stage(name: str) -> str:
+    lead = _LEADING.match(name)
+    if not lead:
+        return name
+    rest = _GENERIC.sub("", name[lead.end():])
+    parts = _PARTS.split(rest)
+    return " - ".join(parts[:-1]) if len(parts) > 1 else rest
+
 
 def series_name(title: str) -> str:
     """The series an event name belongs to. Never empty for a non-empty name."""
     name = " ".join((title or "").split())
     if not name:
         return ""
+    name = _without_leading_stage(name)
     for pattern in (_TIME, _ROUND, _SPLIT):
         name = pattern.sub("", name).rstrip(_TRAILING)
     while _TAG.search(name):
