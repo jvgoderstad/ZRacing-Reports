@@ -25,14 +25,20 @@ STRING, INTEGER, USER = 3, 4, 6
 COMMANDS: list[dict[str, Any]] = [
     {
         "name": "link",
-        "description": "Map your Discord account to a Zwift rider id",
+        "description": "Map a Discord account to a Zwift rider id",
         "options": [
             {
                 "name": "zwift_id",
-                "description": "Your Zwift rider id — the number in your ZwiftPower profile URL",
+                "description": "The Zwift rider id — the number in the ZwiftPower profile URL",
                 "type": INTEGER,
                 "required": True,
-            }
+            },
+            {
+                "name": "member",
+                "description": "Link someone else instead of you (needs Manage Server)",
+                "type": USER,
+                "required": False,
+            },
         ],
     },
     {

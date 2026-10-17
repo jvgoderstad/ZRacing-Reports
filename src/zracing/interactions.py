@@ -39,6 +39,9 @@ CHANNEL_MESSAGE_WITH_SOURCE = 4
 
 EPHEMERAL = 1 << 6
 
+ADMINISTRATOR = 1 << 3
+MANAGE_GUILD = 1 << 5
+
 
 class Unauthorized(Exception):
     """The signature did not check out. Answer 401 and nothing else."""
@@ -70,9 +73,20 @@ def _invoker(payload: dict[str, Any]) -> tuple[int, str]:
 
 
 def _resolved_name(payload: dict[str, Any], user_id: int) -> str:
-    users = (payload["data"].get("resolved") or {}).get("users") or {}
-    user = users.get(str(user_id)) or {}
-    return user.get("global_name") or user.get("username") or "that rider"
+    resolved = payload["data"].get("resolved") or {}
+    member = (resolved.get("members") or {}).get(str(user_id)) or {}
+    user = (resolved.get("users") or {}).get(str(user_id)) or {}
+    return member.get("nick") or user.get("global_name") or user.get("username") or "that rider"
+
+
+def _can_manage(payload: dict[str, Any]) -> bool:
+    """Whether the invoker may act for other members: Manage Server or admin.
+
+    Discord puts the invoker's resolved guild permissions on every guild
+    interaction, so this needs no extra API call.
+    """
+    permissions = int((payload.get("member") or {}).get("permissions") or 0)
+    return bool(permissions & (ADMINISTRATOR | MANAGE_GUILD))
 
 
 def _message(reply: Reply) -> dict[str, Any]:
@@ -120,7 +134,17 @@ def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
 
     try:
         if name == "link":
-            return _message(commands.link(user_id, display_name, int(_option(data, "zwift_id"))))
+            zwift_id = int(_option(data, "zwift_id"))
+            target = _option(data, "member")
+            if target and int(target) != user_id:
+                if not _can_manage(payload):
+                    return _message(
+                        Reply("Linking someone else needs the Manage Server permission.", True)
+                    )
+                return _message(
+                    commands.link(int(target), _resolved_name(payload, int(target)), zwift_id)
+                )
+            return _message(commands.link(user_id, display_name, zwift_id))
 
         if name == "profile":
             target = _option(data, "member")
