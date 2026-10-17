@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -23,9 +25,25 @@ KINDS = ("result", "group", "profile", "records", "h2h", "standings", "series", 
          "leaderboard", "form", "monthly", "ping")
 
 
+@lru_cache(maxsize=1)
+def design() -> str:
+    """A fingerprint of the code that draws and computes the images.
+
+    Discord and Vercel cache an image by its URL for good, so a new design on
+    unchanged data would keep showing the old picture. Mixing this into every
+    version gives each image a new URL whenever the drawing code changes."""
+    root = Path(__file__).resolve().parent.parent
+    files = sorted([*root.glob("render/*.py"), *root.glob("ratings/*.py"),
+                    root / "monthly.py", root / "digest.py", root / "series.py"])
+    digest = hashlib.sha1()
+    for path in files:
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:8]
+
+
 def version(*parts: object) -> str:
-    """A short, stable fingerprint of what an image shows."""
-    return hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:10]
+    """A short, stable fingerprint of what an image shows, and of how it is drawn."""
+    return hashlib.sha1("|".join(map(str, (design(), *parts))).encode()).hexdigest()[:10]
 
 
 def image_url(config: Config, kind: str, v: str, **params: Any) -> str | None:
