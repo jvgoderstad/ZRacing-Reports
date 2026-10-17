@@ -1,21 +1,19 @@
-"""Wiring and entry point.
+"""The `zracing` command.
 
-    Docker container
-      ├─ discord.py     gateway connection, slash commands
-      ├─ APScheduler    20-minute poll cycle
-      ├─ zpdatafetch    data layer
-      └─ Supabase       state
+    GitHub Actions   zracing poll        one poll cycle, every 20 minutes
+    Vercel           api/interactions.py the six slash commands
+    Supabase         state
+    Discord webhook  how cards get posted and patched
 
-There is a second shape with no always-on process at all: `--once` runs exactly
-one poll cycle and exits, posting through a Discord webhook instead of the
-gateway. That is what the scheduled GitHub Actions workflow runs, with the six
-slash commands served separately by `api/interactions.py`. Same poller, same
-revision logic, same cards — only the scheduler and the transport differ.
+    zracing doctor [--zwift-id ID]     check every part of the setup
+    zracing register [--endpoint URL]  register the slash commands (and set the
+                                       interactions endpoint URL)
+    zracing poll                       run one poll cycle, then exit
+    zracing dry-run ZWIFT_ID...        poll these riders and print the cards;
+                                       needs ZwiftPower credentials and nothing else
 
-`--dry-run` runs the poll cycle against an in-memory store and prints cards to
-the terminal instead of Discord. It needs ZwiftPower credentials and a Zwift id
-and nothing else, which makes it the fastest way to see whether the data layer
-is behaving before any of the rest exists.
+Settings come from the environment; a `.env` file in the working directory is
+read too, so local runs need no exporting.
 """
 
 from __future__ import annotations
@@ -25,23 +23,33 @@ import asyncio
 import logging
 import os
 import sys
+from pathlib import Path
 
-from zracing import keyring_env
 from zracing.bot.cards import Card
 from zracing.config import Config, utcnow
-from zracing.models import Member, Season
-from zracing.poller import Poller
-from zracing.providers.zwiftpower import ZwiftPowerProvider
-from zracing.storage.memory import MemoryStore
 
 log = logging.getLogger("zracing")
 
 
+def load_dotenv(path: Path = Path(".env")) -> None:
+    """Read KEY=value lines into the environment, without overriding it."""
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip().strip("'\"")
+        if value:
+            os.environ.setdefault(key.strip(), value)
+
+
 class ConsolePublisher:
-    """Stands in for Discord during `--dry-run`."""
+    """Stands in for Discord during `zracing dry-run`."""
 
     def __init__(self) -> None:
-        self._next_id = 1
+        self._next_id = 0
 
     async def post_card(self, card: Card) -> int:
         print("\n" + card.as_text() + "\n")
@@ -55,152 +63,121 @@ class ConsolePublisher:
         print(f"[alert] {message}")
 
 
-def build_config() -> Config:
-    keyring_env.install()
-    return Config.from_env()
-
-
-async def run_bot(config: Config) -> None:
-    import discord  # imported here so --dry-run does not need the gateway library
-    from apscheduler.schedulers.asyncio import AsyncIOScheduler
-
-    from zracing.bot import commands
-    from zracing.bot.client import DiscordPublisher, ZRacingClient
-    from zracing.storage.supabase_store import SupabaseStore
-
-    missing = config.missing_required()
+def _require(config: Config, *names: str) -> None:
+    missing = config.missing(*names)
     if missing:
-        raise SystemExit("missing configuration: " + ", ".join(missing))
-
-    store = SupabaseStore.connect(config.supabase_url, config.supabase_key)
-    provider = ZwiftPowerProvider(config)
-    client = ZRacingClient(config)
-    publisher = DiscordPublisher(client, config)
-    poller = Poller(provider, store, publisher, config)
-    commands.register(client.tree, store, poller, config)
-
-    scheduler = AsyncIOScheduler(timezone="UTC")
-
-    async def start_polling() -> None:
-        if scheduler.running:
-            return
-        scheduler.add_job(
-            _guarded(poller),
-            "interval",
-            minutes=config.poll_interval_minutes,
-            next_run_time=utcnow(),
-            max_instances=1,
-            coalesce=True,
+        raise SystemExit(
+            f"missing configuration: {', '.join(missing)} — run `zracing doctor` for details"
         )
-        scheduler.start()
-        log.info("polling every %d minutes", config.poll_interval_minutes)
-
-    client.add_ready_hook(start_polling)
-
-    async with client:
-        try:
-            await client.start(config.discord_token)
-        except discord.LoginFailure as exc:
-            raise SystemExit(f"Discord rejected the token: {exc}") from exc
 
 
-def _guarded(poller: Poller):
-    """A cycle that raises must not kill the scheduler's only job."""
-
-    async def job() -> None:
-        try:
-            await poller.run_cycle()
-        except Exception:
-            log.exception("poll cycle failed")
-
-    return job
+# -- commands -----------------------------------------------------------------
 
 
-async def run_once(config: Config) -> int:
-    """One poll cycle, then exit. The serverless deployment's whole runtime.
+async def poll(config: Config) -> int:
+    """One poll cycle, then exit.
 
     Nothing is held open between cycles, so everything the poller needs is
     rebuilt here: state comes from Supabase, and the message ids that make
     revision work were written there by previous runs.
     """
+    from zracing import keyring_env
     from zracing.bot.webhook import WebhookPublisher
+    from zracing.poller import Poller
+    from zracing.providers.zwiftpower import ZwiftPowerProvider
     from zracing.storage.supabase_store import SupabaseStore
 
-    missing = config.missing_for_poll()
-    if missing:
-        raise SystemExit("missing configuration: " + ", ".join(missing))
-
+    _require(
+        config, "results_webhook_url", "supabase_url", "supabase_key",
+        "zwiftpower_username", "zwiftpower_password",
+    )
+    keyring_env.install()
     store = SupabaseStore.connect(config.supabase_url, config.supabase_key)
     publisher = WebhookPublisher(config.results_webhook_url, config.alerts_webhook_url)
     poller = Poller(ZwiftPowerProvider(config), store, publisher, config)
 
-    report = await poller.run_cycle()
-    log.info(
-        "cycle complete: %d posted, %d edited, %d final, %d errors",
-        report.posted, report.edited, report.finalised, report.errors,
-    )
+    await poller.run_cycle()
     # Handled errors are reported to the alerts channel by the poller's own
     # watchdog; failing the workflow run on top of that would just cry wolf.
     return 0
 
 
-async def run_dry(config: Config, zwift_ids: list[int]) -> None:
+async def dry_run(config: Config, zwift_ids: list[int]) -> int:
+    from zracing import keyring_env
+    from zracing.models import Member
+    from zracing.poller import Poller
+    from zracing.providers.zwiftpower import ZwiftPowerProvider
+    from zracing.storage.memory import MemoryStore
+
+    _require(config, "zwiftpower_username", "zwiftpower_password")
+    keyring_env.install()
     store = MemoryStore(
         members=[
             Member(discord_id=index, zwift_id=zwift_id, display_name=f"rider-{zwift_id}")
             for index, zwift_id in enumerate(zwift_ids, start=1)
-        ],
-        season=Season(
-            id=1,
-            name="Dry run",
-            starts_at=utcnow().replace(month=1, day=1),
-            ends_at=utcnow().replace(year=utcnow().year + 1, month=1, day=1),
-        ),
+        ]
     )
     poller = Poller(ZwiftPowerProvider(config), store, ConsolePublisher(), config)
     report = await poller.run_cycle()
-    print(
-        f"\n{report.detections} detections, {report.posted} cards, "
-        f"{report.errors} errors\n"
-    )
+    print(f"\n{report.detections} detections, {report.posted} cards, {report.errors} errors\n")
+    return 0
+
+
+def register(config: Config, endpoint: str | None) -> int:
+    from zracing import discord_app
+
+    _require(config, "discord_bot_token", "discord_guild_id")
+    names = discord_app.register_commands(config.discord_bot_token, config.discord_guild_id)
+    print(f"OK    registered {len(names)} commands: {', '.join(names)}")
+    if endpoint:
+        discord_app.set_interactions_endpoint(config.discord_bot_token, endpoint)
+        print(f"OK    interactions endpoint set to {endpoint}")
+    return 0
+
+
+def doctor(config: Config, zwift_id: int | None) -> int:
+    from zracing import doctor as checks
+
+    print(f"zracing doctor — {utcnow():%Y-%m-%d %H:%M} UTC")
+    return 0 if checks.run(config, zwift_id) else 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="zracing", description=__doc__)
-    parser.add_argument(
-        "--dry-run",
-        nargs="+",
-        type=int,
-        metavar="ZWIFT_ID",
-        help="poll these Zwift ids once and print the cards instead of posting them",
-    )
-    parser.add_argument(
-        "--once",
-        action="store_true",
-        help="run a single poll cycle against Supabase, posting via webhook, then exit",
+    parser = argparse.ArgumentParser(
+        prog="zracing", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--verbose", "-v", action="store_true")
-    args = parser.parse_args(argv)
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
+    p = sub.add_parser("doctor", help="check every part of the setup")
+    p.add_argument("--zwift-id", type=int, help="also log in to ZwiftPower and fetch this rider")
+
+    p = sub.add_parser("register", help="register the slash commands with Discord")
+    p.add_argument("--endpoint", help="also set the Interactions Endpoint URL to this")
+
+    sub.add_parser("poll", help="run one poll cycle against Supabase, posting via webhook")
+
+    p = sub.add_parser("dry-run", help="poll riders once and print the cards")
+    p.add_argument("zwift_ids", nargs="+", type=int, metavar="ZWIFT_ID")
+
+    args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
         stream=sys.stderr,
     )
+    if not args.verbose:
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+    load_dotenv()
+    config = Config.from_env()
 
-    config = build_config()
-    if args.dry_run:
-        if not os.environ.get("ZWIFTPOWER_USERNAME"):
-            print("set ZWIFTPOWER_USERNAME and ZWIFTPOWER_PASSWORD first", file=sys.stderr)
-            return 2
-        asyncio.run(run_dry(config, args.dry_run))
-        return 0
-
-    if args.once:
-        return asyncio.run(run_once(config))
-
-    asyncio.run(run_bot(config))
-    return 0
+    if args.command == "doctor":
+        return doctor(config, args.zwift_id)
+    if args.command == "register":
+        return register(config, args.endpoint)
+    if args.command == "poll":
+        return asyncio.run(poll(config))
+    return asyncio.run(dry_run(config, args.zwift_ids))
 
 
 if __name__ == "__main__":

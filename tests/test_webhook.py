@@ -86,7 +86,7 @@ def test_a_publisher_without_a_url_is_a_configuration_error():
         WebhookPublisher("")
 
 
-async def test_it_satisfies_the_publisher_protocol(transport, members, config, season):
+async def test_it_satisfies_the_publisher_protocol(transport, members, config):
     """The poller must not be able to tell which transport it has."""
     from zracing.poller import Poller
     from zracing.providers.zwiftpower import ZwiftPowerProvider
@@ -95,7 +95,7 @@ async def test_it_satisfies_the_publisher_protocol(transport, members, config, s
     transport.responses.append(httpx.Response(200, json={"id": "1"}))
     poller = Poller(
         ZwiftPowerProvider(config, profile_fetcher=lambda z: {"data": []}, sleep=lambda s: None),
-        MemoryStore(members=members, season=season),
+        MemoryStore(members=members),
         WebhookPublisher(URL),
         config,
     )

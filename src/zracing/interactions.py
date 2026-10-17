@@ -1,8 +1,7 @@
 """Discord HTTP interactions — slash commands with no gateway.
 
 Discord will POST every slash command to a public HTTPS endpoint if you give it
-one, which is how the six commands survive in a deployment that has no
-always-on process.
+one, which is how the six commands work with no always-on process.
 
 Two rules Discord enforces, and both are load-bearing:
 
@@ -80,6 +79,15 @@ def _message(reply: Reply) -> dict[str, Any]:
     if reply.ephemeral:
         data["flags"] = EPHEMERAL
     return {"type": CHANNEL_MESSAGE_WITH_SOURCE, "data": data}
+
+
+def misconfigured(payload: dict[str, Any], missing: list[str]) -> dict[str, Any]:
+    """Answer a verified request when the deployment itself is not set up."""
+    if payload.get("type") == PING:
+        return {"type": PONG}
+    return _message(
+        Reply(f"The bot is not fully set up: Vercel is missing {', '.join(missing)}.", True)
+    )
 
 
 def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:

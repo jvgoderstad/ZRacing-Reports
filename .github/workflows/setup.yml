@@ -1,0 +1,59 @@
+# Check the whole setup, then register the slash commands.
+#
+# Actions → setup → Run workflow. Run it once when setting up, again whenever
+# something looks wrong, and again after changing a command's definition in
+# src/zracing/discord_app.py. Nothing needs installing on your own machine.
+#
+#   1. `zracing doctor` checks every secret, the Supabase schema, both webhooks,
+#      the bot's guild membership and the Vercel endpoint, and says exactly what
+#      to fix. Give it a Zwift id and it logs in to ZwiftPower too.
+#   2. `zracing register` registers the six commands, and — if you give it the
+#      Vercel URL — sets the Interactions Endpoint URL so you don't have to.
+#
+# Commands are registered even when doctor finds problems, so a half-finished
+# setup can still be poked at in Discord. The run goes red if doctor failed.
+name: setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      zwift_id:
+        description: "A Zwift rider id, to test the ZwiftPower login (optional)"
+        required: false
+      interactions_url:
+        description: "https://<project>.vercel.app/api/interactions — sets it in Discord (optional)"
+        required: false
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ZWIFTPOWER_USERNAME: ${{ secrets.ZWIFTPOWER_USERNAME }}
+      ZWIFTPOWER_PASSWORD: ${{ secrets.ZWIFTPOWER_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      RESULTS_WEBHOOK_URL: ${{ secrets.RESULTS_WEBHOOK_URL }}
+      ALERTS_WEBHOOK_URL: ${{ secrets.ALERTS_WEBHOOK_URL }}
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      DISCORD_GUILD_ID: ${{ secrets.DISCORD_GUILD_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install ".[poller]"
+
+      - name: Register commands
+        if: env.DISCORD_BOT_TOKEN != '' && env.DISCORD_GUILD_ID != ''
+        env:
+          INTERACTIONS_URL: ${{ inputs.interactions_url }}
+        run: zracing register ${INTERACTIONS_URL:+--endpoint "$INTERACTIONS_URL"}
+        continue-on-error: true
+
+      - name: Doctor
+        env:
+          ZWIFT_ID: ${{ inputs.zwift_id }}
+        run: zracing doctor ${ZWIFT_ID:+--zwift-id "$ZWIFT_ID"}

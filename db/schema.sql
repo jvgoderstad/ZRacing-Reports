@@ -1,7 +1,14 @@
 -- ZRacing Reports — Supabase (Postgres) schema.
 --
+-- Paste into Supabase → SQL Editor → Run. Idempotent: safe to re-run after an
+-- upgrade, and that is how new tables arrive. `zracing doctor` says when it is
+-- needed.
+--
 -- The velo_* columns ship nullable in phase 1 and stay empty until a
 -- ZwiftRacing key exists. Cheaper than a migration later.
+--
+-- Seasons are not stored: they are computed from SEASON_START and
+-- SEASON_WEEKS (see src/zracing/seasons.py).
 
 create table if not exists members (
   id            bigserial primary key,
@@ -9,13 +16,6 @@ create table if not exists members (
   zwift_id      bigint      not null unique,
   display_name  text        not null,
   linked_at     timestamptz not null default now()
-);
-
-create table if not exists seasons (
-  id         bigserial primary key,
-  name       text        not null,
-  starts_at  timestamptz not null,
-  ends_at    timestamptz not null
 );
 
 create table if not exists races (
@@ -75,15 +75,12 @@ create index if not exists results_open_idx on results (is_final, last_checked_a
 create index if not exists results_requested_idx on results (recheck_requested)
   where recheck_requested;
 
-create table if not exists ratings (
-  member_id   bigint  not null references members(id) on delete cascade,
-  season_id   bigint  not null references seasons(id) on delete cascade,
-  clean       numeric not null default 5.0,
-  races_count integer not null default 0,
-  zp_points   numeric not null default 0,
-  velo        numeric,
-  velo_rank   integer,
-  primary key (member_id, season_id)
+-- Poller bookkeeping that must survive between runs. Each poll cycle is a
+-- fresh process on GitHub Actions; the watchdog's dead-cycle count lives here.
+create table if not exists poller_state (
+  key         text        primary key,
+  value       jsonb       not null default '{}',
+  updated_at  timestamptz not null default now()
 );
 
 -- Row-level security.
@@ -96,8 +93,12 @@ create table if not exists ratings (
 --
 -- If a web standings page ever wants read access, add a select-only policy for
 -- the anon role on the specific tables — never a blanket one.
-alter table members enable row level security;
-alter table seasons enable row level security;
-alter table races   enable row level security;
-alter table results enable row level security;
-alter table ratings enable row level security;
+alter table members      enable row level security;
+alter table races        enable row level security;
+alter table results      enable row level security;
+alter table poller_state enable row level security;
+
+-- Retired tables, from before seasons were computed and Clean was recomputed
+-- on read. Nothing reads them; uncomment to tidy up an older project.
+-- drop table if exists ratings;
+-- drop table if exists seasons;

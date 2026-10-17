@@ -7,7 +7,7 @@ wants.
 
 from __future__ import annotations
 
-from zracing.bot.cards import STATUS_FOOTERS, format_gap, ordinal
+from zracing.bot.cards import format_gap, ordinal
 from zracing.models import HeadToHead, Season, Status, StoredResult
 from zracing.ratings.standings import ProfileSummary, Standing
 
@@ -82,18 +82,9 @@ def h2h_text(record: HeadToHead) -> str:
 
 def season_text(season: Season | None, races: int) -> str:
     if season is None:
-        return "No season is running. Add one to the `seasons` table to start scoring."
+        return "Season 1 has not started yet."
     return (
         f"**{season.name}**\n"
         f"{season.starts_at:%d %b} → {season.ends_at:%d %b}\n"
         f"{season.days_remaining} days remaining · {races} races so far"
     )
-
-
-def recheck_text(before: StoredResult, after: StoredResult) -> str:
-    result = after.result
-    status = STATUS_FOOTERS.get(result.status, str(result.status))
-    position = result.position_cat or result.position_overall
-    moved = before.result.position_cat != result.position_cat
-    headline = "Card updated" if moved else "Re-checked, nothing moved"
-    return f"{headline} — {result.event_title or result.race_id}: P{position} · {status}"

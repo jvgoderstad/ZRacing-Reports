@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 
-from zracing.models import Member, RaceResult, Rating, Season, StoredResult
+from zracing.models import Member, StoredResult
 
 
 class Store(Protocol):
@@ -17,7 +17,6 @@ class Store(Protocol):
     # results
     def get_result(self, race_id: str, zwift_id: int) -> StoredResult | None: ...
     def save_result(self, stored: StoredResult) -> StoredResult: ...
-    def results_for_member(self, zwift_id: int, limit: int | None = None) -> list[StoredResult]: ...
     def results_for_race(self, race_id: str) -> list[StoredResult]: ...
     def all_results(self) -> list[StoredResult]:
         """Every stored result, for standings. Small group, small table."""
@@ -32,13 +31,6 @@ class Store(Protocol):
         """Flag one result for re-check on the next cycle. False if unknown."""
         ...
 
-    def known_race_ids(self, zwift_id: int) -> set[str]: ...
-
-    # seasons and ratings
-    def current_season(self) -> Season | None: ...
-    def get_rating(self, member_id: int, season_id: int) -> Rating | None: ...
-    def save_rating(self, rating: Rating) -> Rating: ...
-
-
-def result_key(result: RaceResult) -> tuple[str, int]:
-    return (result.race_id, result.zwift_id)
+    # poller bookkeeping that has to outlive a single process
+    def get_state(self, key: str) -> dict[str, Any]: ...
+    def set_state(self, key: str, value: dict[str, Any]) -> None: ...

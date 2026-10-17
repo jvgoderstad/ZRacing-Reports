@@ -3,16 +3,19 @@
 Thin on purpose — verify, parse, hand to `zracing.interactions.dispatch`, write
 JSON back. Everything worth testing lives in the package.
 
-Set the Interactions Endpoint URL in the Discord developer portal to
-`https://<your-deployment>.vercel.app/api/interactions`. Discord validates it by
-sending a deliberately bad signature and expecting a 401, so the verification
-below is what makes registration succeed.
+`zracing register --endpoint https://<deployment>.vercel.app/api/interactions`
+points Discord here. Discord validates the URL by sending a deliberately bad
+signature and expecting a 401, so the verification below is what makes that
+succeed.
+
+A GET reports which settings this deployment is missing and which public key it
+holds — no secrets — so `zracing doctor` can check Vercel without Vercel
+credentials.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import sys
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -21,17 +24,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from zracing.bot.handlers import Commands  # noqa: E402
 from zracing.config import Config  # noqa: E402
-from zracing.interactions import Unauthorized, dispatch, verify  # noqa: E402
-from zracing.storage.supabase_store import SupabaseStore  # noqa: E402
+from zracing.interactions import Unauthorized, dispatch, misconfigured, verify  # noqa: E402
+
+REQUIRED = ("discord_public_key", "supabase_url", "supabase_key")
 
 _commands: Commands | None = None
 
 
-def _handlers() -> Commands:
+def _handlers(config: Config) -> Commands:
     """Built once per warm instance; Supabase's client is cheap to keep."""
     global _commands
     if _commands is None:
-        config = Config.from_env()
+        from zracing.storage.supabase_store import SupabaseStore
+
         store = SupabaseStore.connect(config.supabase_url, config.supabase_key)
         _commands = Commands(store, config)
     return _commands
@@ -47,10 +52,11 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 - Vercel requires this name
         self.wfile.write(body)
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's naming
+        config = Config.from_env()
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         try:
             verify(
-                os.environ.get("DISCORD_PUBLIC_KEY", ""),
+                config.discord_public_key,
                 self.headers.get("X-Signature-Ed25519", ""),
                 self.headers.get("X-Signature-Timestamp", ""),
                 body,
@@ -59,7 +65,20 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 - Vercel requires this name
             self._send(401, {"error": "invalid request signature"})
             return
 
-        self._send(200, dispatch(json.loads(body), _handlers()))
+        payload = json.loads(body)
+        missing = config.missing(*REQUIRED)
+        if missing:
+            self._send(200, misconfigured(payload, missing))
+            return
+        self._send(200, dispatch(payload, _handlers(config)))
 
     def do_GET(self) -> None:  # noqa: N802
-        self._send(200, {"status": "ZRacing Reports interactions endpoint"})
+        config = Config.from_env()
+        self._send(
+            200,
+            {
+                "status": "ZRacing Reports interactions endpoint",
+                "public_key": config.discord_public_key,
+                "missing": config.missing(*REQUIRED),
+            },
+        )

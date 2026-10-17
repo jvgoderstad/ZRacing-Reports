@@ -9,9 +9,10 @@ import pytest
 
 from tests.conftest import make_result
 from zracing.bot.cards import Card
-from zracing.config import utcnow
+from zracing.config import Config, utcnow
 from zracing.models import Flag, RaceDetection, Status, StoredResult
 from zracing.poller import Poller
+from zracing.seasons import current_season
 from zracing.storage.memory import MemoryStore
 
 
@@ -56,8 +57,14 @@ class FakePublisher:
 
 
 @pytest.fixture
-def store(members, season):
-    return MemoryStore(members=members, season=season)
+def config():
+    # These tests run against the real clock, so the season has to contain it.
+    return Config(season_start=utcnow() - timedelta(days=60), season_weeks=52)
+
+
+@pytest.fixture
+def store(members):
+    return MemoryStore(members=members)
 
 
 def detection(race_id="4488123", zwift_id=1001, started_at=None):
@@ -217,8 +224,27 @@ async def test_a_quiet_week_is_not_an_alarm(store, config):
     assert publisher.alerts == []
 
 
-async def test_nothing_happens_without_linked_members(config, season):
-    poller, provider, _ = make_poller(MemoryStore(season=season), config)
+async def test_the_watchdog_remembers_across_processes(store, config):
+    """Every poll is a fresh process on Actions; the count has to live in the store."""
+    for _ in range(2):
+        poller, provider, publisher = make_poller(store, config, detections=[])
+        provider.healthy = False
+        await poller.run_cycle()
+    assert len(publisher.alerts) == 1
+
+    poller, provider, publisher = make_poller(store, config, detections=[])
+    provider.healthy = False
+    await poller.run_cycle()
+    assert publisher.alerts == []  # a new process does not repeat the alarm
+
+    poller, _, publisher = make_poller(store, config, detections=[])
+    await poller.run_cycle()
+    assert "recovered" in publisher.alerts[-1]
+    assert store.get_state("watchdog") == {}
+
+
+async def test_nothing_happens_without_linked_members(config):
+    poller, provider, _ = make_poller(MemoryStore(), config)
     report = await poller.run_cycle()
     assert provider.poll_calls == 0
     assert report.posted == 0
@@ -345,7 +371,7 @@ async def test_a_rechecked_race_keeps_its_place_in_the_standings(store, config, 
     assert stored.result.event_title == "ZHR Morning Race"
     assert "ZHR Morning Race" in publisher.edited[-1][1].as_text()
 
-    season = store.current_season()
+    season = current_season(config)
     table = standings(members, store.all_results(), season, config)
     jorgen = next(s for s in table if s.member.display_name == "jorgen")
     assert jorgen.races == 1

@@ -1,4 +1,4 @@
-# The scheduler, in the deployment that has no always-on process.
+# The scheduler: there is no always-on process, this is it.
 #
 # One poll cycle every 20 minutes: detect new races, card them, re-check the
 # open ones, patch anything that moved. State lives in Supabase, so each run
@@ -7,11 +7,11 @@
 # ┌──────────────────────────────────────────────────────────────────────────┐
 # │  THE SCHEDULE IS OFF UNTIL SETUP IS FINISHED.                            │
 # │                                                                          │
-# │  Uncomment the two `schedule:` lines below once the repository secrets   │
-# │  exist and a manual run has come back green. Until then every firing is  │
-# │  a no-op that still bills a full minute — Actions rounds up — which on   │
-# │  a private repo is ~2,160 wasted minutes a month, the whole free tier.   │
-# │  See docs/serverless.md.                                                 │
+# │  Uncomment the two `schedule:` lines below once the `setup` workflow     │
+# │  has come back green. Until then every firing is a no-op that still     │
+# │  bills a full minute — Actions rounds up — which on a private repo is    │
+# │  ~2,160 wasted minutes a month, the whole free tier.                     │
+# │  See README → Setup.                                                     │
 # └──────────────────────────────────────────────────────────────────────────┘
 #
 # GitHub's scheduled runs are best-effort and drift by 5-20 minutes under load.
@@ -47,7 +47,7 @@ jobs:
           RESULTS_WEBHOOK_URL: ${{ secrets.RESULTS_WEBHOOK_URL }}
         run: |
           if [ -z "$RESULTS_WEBHOOK_URL" ]; then
-            echo "Not configured yet — see docs/serverless.md. Skipping." >> "$GITHUB_STEP_SUMMARY"
+            echo "Not configured yet — see README → Setup. Skipping." >> "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -71,4 +71,4 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           RESULTS_WEBHOOK_URL: ${{ secrets.RESULTS_WEBHOOK_URL }}
           ALERTS_WEBHOOK_URL: ${{ secrets.ALERTS_WEBHOOK_URL }}
-        run: zracing --once --verbose
+        run: zracing poll

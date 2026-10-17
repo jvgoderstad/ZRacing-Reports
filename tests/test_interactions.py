@@ -29,8 +29,8 @@ def keypair():
 
 
 @pytest.fixture
-def commands(members, season, config):
-    store = MemoryStore(members=members, season=season)
+def commands(members, config):
+    store = MemoryStore(members=members)
     store.save_result(make_stored(members[0]))
     return Commands(store, config), store
 

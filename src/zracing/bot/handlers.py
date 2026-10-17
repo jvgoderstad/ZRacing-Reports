@@ -1,11 +1,8 @@
 """The six commands, with no Discord library in sight.
 
-Two front ends call these: the gateway client (`bot/commands.py`) and the
-serverless interactions endpoint (`api/interactions.py`). Keeping the logic here
-means the two can't drift, and means the commands are testable without either.
-
-Everything is synchronous — the store is — so the gateway side wraps calls in a
-thread and the serverless side just calls them.
+The interactions endpoint (`api/interactions.py` -> `zracing.interactions`)
+calls these. Keeping them free of HTTP and Discord payloads is what makes them
+testable on their own. Everything is synchronous, because the store is.
 """
 
 from __future__ import annotations
@@ -16,6 +13,7 @@ from zracing.bot import views
 from zracing.config import Config, utcnow
 from zracing.models import Member
 from zracing.ratings.standings import head_to_head, profile_summary, standings
+from zracing.seasons import current_season
 from zracing.storage.base import Store
 
 
@@ -49,7 +47,8 @@ class Commands:
         )
         return Reply(
             f"Linked **{display_name}** to Zwift id `{zwift_id}`. Races show up within "
-            "20 minutes of finishing — as long as ZwiftPower has you registered and linked.",
+            f"{self.config.poll_interval_minutes} minutes or so of ZwiftPower publishing "
+            "them — as long as ZwiftPower has you registered and linked.",
             ephemeral=True,
         )
 
@@ -63,7 +62,7 @@ class Commands:
             member,
             self.store.list_members(),
             self.store.all_results(),
-            self.store.current_season(),
+            current_season(self.config),
             self.config,
         )
         return Reply(views.profile_text(summary))
@@ -83,7 +82,7 @@ class Commands:
     # -- /standings -----------------------------------------------------------
 
     def standings(self) -> Reply:
-        season = self.store.current_season()
+        season = current_season(self.config)
         table = standings(
             self.store.list_members(), self.store.all_results(), season, self.config
         )
@@ -92,7 +91,7 @@ class Commands:
     # -- /season --------------------------------------------------------------
 
     def season(self) -> Reply:
-        season = self.store.current_season()
+        season = current_season(self.config)
         results = self.store.all_results()
         counted = [s for s in results if season is None or season.contains(s.result.started_at)]
         return Reply(views.season_text(season, len(counted)))
@@ -102,9 +101,9 @@ class Commands:
     def request_recheck(self, discord_id: int, race_id: str) -> Reply:
         """Queue a forced re-poll.
 
-        The serverless deployment has no process standing by to do the fetch, so
-        the command marks the result and the next cycle picks it up. Honest about
-        the wait rather than pretending the work happened.
+        There is no process standing by to do the fetch inside Discord's three
+        seconds, so the command marks the result and the next cycle picks it up.
+        Honest about the wait rather than pretending the work happened.
         """
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:

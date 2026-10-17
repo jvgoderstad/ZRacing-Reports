@@ -3,7 +3,7 @@
 Readable on a phone. Two power lines maximum; everything else lives behind
 `/profile`. Rendering is pure — a `Card` is built from stored state and only
 turned into a `discord.Embed` at the edge, which is what lets the layout be
-tested without a gateway connection.
+tested without Discord.
 
 Phase 2 swaps one field: the points figure becomes `vELO ▲ +18 → 1547`. Same
 layout, same code path, one branch in `_score_line`.
@@ -50,27 +50,18 @@ class Card:
     colour: int = 0x9AA0A6
 
     def as_text(self) -> str:
-        """Plain-text rendering — used by `--dry-run` and by the tests."""
+        """Plain-text rendering — used by `zracing dry-run` and by the tests."""
         body = "\n".join(line for line in self.lines if line is not None)
         return f"🏁  {self.title}\n    {self.subtitle}\n\n{body}\n    {self.footer}"
 
     def to_embed_dict(self) -> dict:
-        """The card as Discord's wire format.
-
-        Both front ends post the same JSON: the gateway client wraps it in a
-        `discord.Embed`, the webhook publisher sends it straight over REST.
-        """
+        """The card as Discord's embed JSON, sent as-is by the webhook publisher."""
         return {
             "title": self.title,
             "description": "\n".join([self.subtitle, "", *self.lines]),
             "color": self.colour,
             "footer": {"text": self.footer},
         }
-
-    def to_embed(self):  # pragma: no cover - thin adapter over discord.py
-        import discord
-
-        return discord.Embed.from_dict(self.to_embed_dict())
 
 
 def ordinal(n: int) -> str:
