@@ -627,6 +627,37 @@ async def test_import_can_be_turned_off(store):
     assert provider.fetch_calls == []
 
 
+# -- full history import -----------------------------------------------------------
+
+
+async def test_import_history_stores_every_past_race_without_cards(store, config):
+    old = [detection(race_id=str(i), started_at=past(400 + i)) for i in range(3)]
+    recent = detection(race_id="new", started_at=utcnow() - timedelta(hours=1))
+    results = {(d.race_id, 1001): make_result(race_id=d.race_id, started_at=d.started_at)
+               for d in [*old, recent]}
+    poller, provider, publisher = make_poller(store, config, detections=[*old, recent],
+                                              results=results)
+    assert await poller.import_history() == 3
+    assert publisher.posted == []
+    assert store.get_result("new", 1001) is None  # left to the poll cycle, which cards it
+    assert all(store.get_result(str(i), 1001).result.is_final for i in range(3))
+    assert store.get_state("history:1001")["days"] == "all"
+    # A re-run fetches nothing it already has.
+    provider.fetch_calls.clear()
+    assert await poller.import_history() == 0
+    assert provider.fetch_calls == []
+
+
+async def test_import_history_honours_days_and_its_time_budget(store, config):
+    old = [detection(race_id=str(i), started_at=past(10 + 100 * i)) for i in range(3)]
+    results = {(d.race_id, 1001): make_result(race_id=d.race_id, started_at=d.started_at)
+               for d in old}
+    poller, _, _ = make_poller(store, config, detections=old, results=results)
+    assert await poller.import_history(days=150) == 2  # 10 and 110 days ago
+    assert await poller.import_history(budget_s=-1) == 0  # out of time at once
+    assert store.get_state("history:1001")["days"] == 150  # not marked "all": unfinished
+
+
 # -- refresh --------------------------------------------------------------------
 
 

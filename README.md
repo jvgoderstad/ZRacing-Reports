@@ -248,6 +248,12 @@ merges wrongly is a one-line fix.
   with from day one. One ZwiftPower request per race, once; that first poll
   takes longer than a minute and bills accordingly. Set `HISTORY_DAYS=0` to
   skip it.
+- **Every past race** can be stored with the **import history** workflow
+  (Actions → import history → Run workflow; `days` 0 is everything on
+  ZwiftPower). No cards are posted. It is one ZwiftPower request per race, so a
+  long history takes a while; it stops cleanly before its 3-hour limit and a
+  second run continues where it left off. The full history feeds PBs,
+  milestones and rivalries; the history cards still count the last 90 days.
 - Results stored before a new field existed (the full power curve, heart rate
   and weight came with the image cards) can be filled in by running the **poll**
   workflow by hand with `refresh_days` set, e.g. 90. It re-reads those races

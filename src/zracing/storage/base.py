@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Protocol
 
 from zracing.models import Member, StoredResult
@@ -19,7 +20,11 @@ class Store(Protocol):
     def save_result(self, stored: StoredResult) -> StoredResult: ...
     def results_for_race(self, race_id: str) -> list[StoredResult]: ...
     def all_results(self) -> list[StoredResult]:
-        """Every stored result, for standings. Small group, small table."""
+        """Every stored result, newest first by start time where the store can."""
+        ...
+
+    def results_since(self, since: datetime) -> list[StoredResult]:
+        """Results of races started at or after `since` (undated ones excluded)."""
         ...
 
     def open_results(self) -> list[StoredResult]:

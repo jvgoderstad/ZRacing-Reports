@@ -45,7 +45,7 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
 
     `window_days` limits the history cards (profile, records, h2h, standings)
     to recent races, the same window the bot's replies use."""
-    from zracing.ratings.window import recent
+    from zracing.ratings.window import windowed
     from zracing.render import images
 
     if kind == "ping":
@@ -70,7 +70,7 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         member = store.get_member_by_zwift_id(int(params["rider"]))
         if member is None:
             raise NotFound
-        history = recent(store.all_results(), window_days)
+        history = windowed(store, window_days)
         if kind == "profile":
             return images.profile_card(member, history, days=window_days)
         from zracing.ratings.records import records
@@ -84,7 +84,7 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         b = store.get_member_by_zwift_id(int(params["b"]))
         if a is None or b is None:
             raise NotFound
-        history = recent(store.all_results(), window_days)
+        history = windowed(store, window_days)
         return images.h2h_card(head_to_head(a, b, history), history, days=window_days)
 
     if kind == "leaderboard":
@@ -93,7 +93,7 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         key = params["metric"]
         if key not in METRICS:
             raise ValueError(f"unknown metric {key!r}")
-        history = recent(store.all_results(), window_days)
+        history = windowed(store, window_days)
         return images.leaderboard_card(key, leaderboard(store.list_members(), history, key),
                                        days=window_days)
 
@@ -104,7 +104,7 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         member = store.get_member_by_zwift_id(int(params["rider"]))
         if member is None:
             raise NotFound
-        history = recent(store.all_results(), window_days)
+        history = windowed(store, window_days)
         return images.form_card(form(member, history, utcnow()), days=window_days)
 
     if kind == "monthly":
@@ -121,7 +121,7 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         from zracing.series import by_series
 
         members = store.list_members()
-        groups = by_series(recent(store.all_results(), window_days))
+        groups = by_series(windowed(store, window_days))
         return images.series_overview_card(
             [(name, results, standings(members, results)) for name, results in groups.items()],
             days=window_days)
@@ -131,7 +131,7 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         from zracing.series import by_series
 
         name = params["series"]
-        groups = by_series(recent(store.all_results(), window_days))
+        groups = by_series(windowed(store, window_days))
         if name not in groups:
             raise NotFound
         results = groups[name]

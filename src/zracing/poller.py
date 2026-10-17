@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -276,6 +277,51 @@ class Poller:
         return updated
 
     # -- refresh --------------------------------------------------------------
+
+    async def import_history(self, days: int = 0, budget_s: float | None = None) -> int:
+        """Store every past race each member has on ZwiftPower, without cards.
+
+        `days` limits how far back (0 is everything). Races inside the card
+        window are left to the poll cycle, which cards them. One ZwiftPower
+        request per race, at the provider's polite pace, so a long history
+        takes a while: `budget_s` stops cleanly before the job's time limit,
+        and a re-run skips everything already stored.
+        """
+        started = time.monotonic()
+        now = utcnow()
+        members = await asyncio.to_thread(self.store.list_members)
+        detections = await asyncio.to_thread(self.provider.poll_members, members)
+        by_zwift_id = {member.zwift_id: member for member in members}
+        card_cutoff = now - timedelta(hours=self.config.backfill_window_hours)
+        since = now - timedelta(days=days) if days > 0 else None
+        report = CycleReport()
+        failures = {m.zwift_id: 0 for m in members}
+        seen = {d.zwift_id for d in detections}
+        done = True
+        for detection in sorted(detections, key=lambda d: d.started_at or now, reverse=True):
+            member = by_zwift_id.get(detection.zwift_id)
+            started_at = detection.started_at
+            if member is None or started_at is None or started_at >= card_cutoff:
+                continue
+            if since is not None and started_at < since:
+                continue
+            if budget_s is not None and time.monotonic() - started > budget_s:
+                log.warning("import stopped at its time budget; run it again to continue")
+                done = False
+                break
+            if not await self._import(member, detection, report):
+                failures[member.zwift_id] += 1
+        if done:
+            # Only a member whose profile came back and whose every race landed.
+            for zwift_id, failed in failures.items():
+                if zwift_id in seen and not failed:
+                    await asyncio.to_thread(
+                        self.store.set_state, history_key(zwift_id),
+                        {"imported": now.isoformat(), "days": days or "all"},
+                    )
+        log.info("imported %d past results (%d errors)%s", report.imported, report.errors,
+                 "" if done else " — not finished")
+        return report.imported
 
     async def refresh(self, days: int) -> int:
         """Re-fetch stored results from the last `days` that predate the power

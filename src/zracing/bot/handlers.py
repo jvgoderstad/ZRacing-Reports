@@ -17,7 +17,7 @@ from zracing.ratings.form import form
 from zracing.ratings.leaderboard import METRICS, leaderboard
 from zracing.ratings.records import position, records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
-from zracing.ratings.window import recent
+from zracing.ratings.window import windowed
 from zracing.render.service import image_url, version
 from zracing.series import by_series
 from zracing.series import find as find_series
@@ -78,7 +78,7 @@ class Commands:
 
     def _recent(self):
         """The results the history replies count: the stats window."""
-        return recent(self.store.all_results(), self.config.stats_window_days)
+        return windowed(self.store, self.config.stats_window_days)
 
     # -- /profile and /records ------------------------------------------------
 
@@ -178,7 +178,7 @@ class Commands:
         if not results:
             wanted = query.casefold()
             named = [
-                s for s in self.store.all_results()  # newest first
+                s for s in self._recent()  # newest first
                 if wanted and wanted in (s.result.event_title or "").casefold()
             ]
             if named:
@@ -212,7 +212,7 @@ class Commands:
     def race_choices(self, query: str, discord_id: int | None = None) -> list[tuple[str, str]]:
         """(label, race id) pairs, newest first; only the invoker's races when
         `discord_id` is given, which is what `/recheck` wants."""
-        results = self.store.all_results()
+        results = self._recent()
         if discord_id is not None:
             member = self.store.get_member_by_discord_id(discord_id)
             results = [s for s in results if member and s.result.zwift_id == member.zwift_id]

@@ -1,0 +1,45 @@
+# Store every past race each member has on ZwiftPower, without posting a card.
+#
+# Run by hand from the Actions tab, once, after linking members — or again any
+# time: it skips everything already stored. One ZwiftPower request per race at
+# the polite pace in REQUEST_DELAY_S, so a long history takes a while; the job
+# stops cleanly before its time limit, and a second run picks up the rest.
+name: import history
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How far back, in days (0 = everything on ZwiftPower)"
+        required: false
+        default: "0"
+
+# Shares the poller's lane: an import and a poll cycle never run at once.
+concurrency:
+  group: poll
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install ".[poller]"
+
+      - name: Import past races
+        env:
+          ZWIFTPOWER_USERNAME: ${{ secrets.ZWIFTPOWER_USERNAME }}
+          ZWIFTPOWER_PASSWORD: ${{ secrets.ZWIFTPOWER_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          RESULTS_WEBHOOK_URL: ${{ secrets.RESULTS_WEBHOOK_URL }}
+          ALERTS_WEBHOOK_URL: ${{ secrets.ALERTS_WEBHOOK_URL }}
+          DAYS: ${{ inputs.days }}
+        run: zracing import-history --days "${DAYS:-0}" --budget-minutes 165

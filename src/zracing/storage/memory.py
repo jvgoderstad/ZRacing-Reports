@@ -7,6 +7,7 @@ before any Supabase project exists.
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
 from zracing.config import utcnow
@@ -54,6 +55,10 @@ class MemoryStore:
 
     def all_results(self) -> list[StoredResult]:
         return sorted(self._results.values(), key=_started_at_key, reverse=True)
+
+    def results_since(self, since: datetime) -> list[StoredResult]:
+        return [s for s in self.all_results()
+                if s.result.started_at is not None and s.result.started_at >= since]
 
     def open_results(self) -> list[StoredResult]:
         return [
