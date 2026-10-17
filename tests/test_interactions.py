@@ -399,3 +399,19 @@ def test_race_image_links_to_zwiftpower(imaged):
         "data"]["embeds"][0]
     assert "kind=group&race=4488123" in embed["image"]["url"]
     assert embed["url"] == "https://zwiftpower.com/events.php?zid=4488123"
+
+
+def test_h2h_replies_with_an_image_that_tracks_both_riders(imaged, members):
+    handlers, store = imaged
+    store.save_result(make_stored(members[1], zwift_id=1002, finish_time_s=3016.0))
+
+    def url():
+        response = dispatch(interaction("h2h", [{"name": "member", "value": "2"}]), handlers)
+        embed = response["data"]["embeds"][0]
+        assert embed["title"] == "jorgen vs sondre"
+        return embed["image"]["url"]
+
+    first = url()
+    assert "kind=h2h&a=1001&b=1002&v=" in first
+    store.save_result(make_stored(members[1], race_id="9", zwift_id=1002))  # not shared
+    assert url() != first

@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 from zracing.config import Config
 from zracing.storage.base import Store
 
-KINDS = ("result", "group", "profile", "records", "standings", "digest", "ping")
+KINDS = ("result", "group", "profile", "records", "h2h", "standings", "digest", "ping")
 
 
 def version(*parts: object) -> str:
@@ -71,6 +71,16 @@ def render(kind: str, params: dict[str, str], store: Store) -> bytes:
         from zracing.ratings.records import records
 
         return images.records_card(records(member, history), history)
+
+    if kind == "h2h":
+        from zracing.ratings.standings import head_to_head
+
+        a = store.get_member_by_zwift_id(int(params["a"]))
+        b = store.get_member_by_zwift_id(int(params["b"]))
+        if a is None or b is None:
+            raise NotFound
+        history = store.all_results()
+        return images.h2h_card(head_to_head(a, b, history), history)
 
     if kind == "standings":
         from zracing.ratings.standings import standings

@@ -159,7 +159,8 @@ class Canvas:
     def chart(self, x: float, y: float, w: float, h: float, title: str,
               series: Sequence[Series], *, x_ticks: Sequence[tuple[float, str]] = (),
               y_format=lambda v: f"{v:.0f}", log_x: bool = False, invert_y: bool = False,
-              y_range: tuple[float, float] | None = None, legend: bool = True) -> float:
+              y_range: tuple[float, float] | None = None, legend: bool = True,
+              baseline: float | None = None) -> float:
         """A titled line chart in a panel. Returns its height."""
         self.panel(x, y, w, h)
         self.label(x + 24, y + 24, title)
@@ -209,6 +210,8 @@ class Canvas:
             self.text(left - 14, gy, y_format(value), 19, fill=MUTED, anchor="rm")
         for value, text in x_ticks:
             self.text(px(value), bottom + 16, text, 19, fill=MUTED, anchor="ma")
+        if baseline is not None and min(y0, y1) < baseline < max(y0, y1):
+            _dashed(self.draw, left, py(baseline), right, py(baseline), MUTED, 2, 8, 6)
 
         for s in series:
             pts = [(px(a), py(b)) for a, b in s.points]

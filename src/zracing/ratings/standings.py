@@ -108,7 +108,13 @@ def head_to_head(a: Member, b: Member, results: list[StoredResult]) -> HeadToHea
             record.wins_b += 1
         if result_a.finish_time_s and result_b.finish_time_s:
             record.margins_s.append(result_a.finish_time_s - result_b.finish_time_s)
+        record.shared.append((result_a, result_b))
+    record.shared.sort(key=lambda pair: _when(pair[0]))
     return record
+
+
+def _when(result: RaceResult) -> float:
+    return result.started_at.timestamp() if result.started_at else 0.0
 
 
 def beat_line(result: RaceResult, others: list[StoredResult]) -> str | None:
