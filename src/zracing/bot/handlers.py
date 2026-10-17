@@ -17,6 +17,7 @@ from zracing.ratings.form import form
 from zracing.ratings.leaderboard import METRICS, leaderboard
 from zracing.ratings.records import position, records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
+from zracing.ratings.style import style
 from zracing.ratings.window import windowed
 from zracing.render.service import image_url, version
 from zracing.series import by_series
@@ -168,6 +169,19 @@ class Commands:
         url = image_url(self.config, "form", version(text, seen, now.date()),
                         rider=member.zwift_id)
         return _image_reply(text, url, f"{member.display_name} — form")
+
+    def style(self, discord_id: int, display_name: str) -> Reply:
+        member = self.store.get_member_by_discord_id(discord_id)
+        if member is None:
+            return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
+        data = style(member, self.store.list_members(), self._recent())
+        text = views.style_text(data)
+        # Everyone's bests move this card, not only the member's own.
+        shown = [(d.name, round(d.wkg, 3), round(d.group_wkg, 3), d.rank, d.of)
+                 for d in data.durations]
+        url = image_url(self.config, "style", version(text, shown, data.riders),
+                        rider=member.zwift_id)
+        return _image_reply(text, url, f"{member.display_name} — rider style")
 
     # -- /race ----------------------------------------------------------------
 

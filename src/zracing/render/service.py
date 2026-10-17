@@ -22,7 +22,7 @@ from zracing.config import Config
 from zracing.storage.base import Store
 
 KINDS = ("result", "group", "profile", "records", "h2h", "standings", "series", "digest",
-         "leaderboard", "form", "monthly", "ping")
+         "leaderboard", "form", "monthly", "style", "ping")
 
 
 @lru_cache(maxsize=1)
@@ -124,6 +124,15 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
             raise NotFound
         history = windowed(store, window_days)
         return images.form_card(form(member, history, utcnow()), days=window_days)
+
+    if kind == "style":
+        from zracing.ratings.style import style
+
+        member = store.get_member_by_zwift_id(int(params["rider"]))
+        if member is None:
+            raise NotFound
+        history = windowed(store, window_days)
+        return images.style_card(style(member, store.list_members(), history), days=window_days)
 
     if kind == "monthly":
         from zracing.monthly import monthly_data

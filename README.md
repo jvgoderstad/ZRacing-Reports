@@ -158,6 +158,7 @@ see what the bot would post.
 | `/link <zwift-id> [@member]` | Map a Discord user to a Zwift rider — yourself, or with `member`, someone else (needs Manage Server) |
 | `/profile [@member]` | Record, trends, recent races and a category estimate (95% of best 20m against ZwiftPower's W/kg and watts lines) |
 | `/form [@member]` | The last 30 days against the rest of the window: W/kg and finishes with rolling averages, and a trend |
+| `/style [@member]` | Sprinter, puncheur, diesel or all-rounder: each duration's best W/kg against the group average, with ranks |
 | `/leaderboard [metric]` | Every member ranked on one number: best 20m/5m/1m/15s W/kg, average W/kg or finish, races, wins, podiums, points |
 | `/records [@member]` | Personal bests: best finish, 20m/5m/1m power, race W/kg |
 | `/h2h @member` | Head-to-head: scoreline, side-by-side stats, both power curves in W/kg, gap trend and every race you rode together |
