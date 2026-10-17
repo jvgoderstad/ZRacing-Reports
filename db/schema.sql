@@ -8,6 +8,9 @@
 -- ZwiftRacing key exists. Cheaper than a migration later.
 --
 -- Series are not stored: they are read off event names (src/zracing/series.py).
+--
+-- The poll timer (pg_cron starting the GitHub workflow) is separate, in
+-- db/timer.sql, because it needs a token stored in the vault first.
 
 create table if not exists members (
   id            bigserial primary key,
@@ -75,9 +78,12 @@ create table if not exists results (
   unique (member_id, race_id)
 );
 
--- The poller's hot query: everything still being re-checked.
 -- The history cards ask for the last 90 days of races.
 create index if not exists races_started_idx on races (started_at);
+-- Every race lookup and join goes through results.race_id; the unique key on
+-- (member_id, race_id) only helps queries that start from the member.
+create index if not exists results_race_idx on results (race_id);
+-- The poller's hot query: everything still being re-checked.
 create index if not exists results_open_idx on results (is_final, last_checked_at)
   where is_final = false;
 create index if not exists results_requested_idx on results (recheck_requested)
