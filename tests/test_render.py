@@ -177,3 +177,21 @@ def test_style_card_and_service(members, race):
     for stored in others:
         store.save_result(stored)
     assert size(render("style", {"rider": "1001"}, store, 0))[0] == 1000
+
+
+def test_style_and_profile_with_a_population(members, race):
+    from tests.test_style import population
+    from zracing.ratings.population import STATE_KEY
+    from zracing.ratings.style import style
+
+    _, others = race
+    pop = population()
+    ranked = style(members[0], members, others, pop)
+    assert ranked.ranked
+    assert size(images.style_card(ranked))[0] == 1000
+    store = MemoryStore(members=members)
+    for stored in others:
+        store.save_result(stored)
+    store.set_state(STATE_KEY, pop.as_state())
+    assert size(render("style", {"rider": "1001"}, store, 0))[0] == 1000
+    assert size(render("profile", {"rider": "1001"}, store, 0))[0] == 1000

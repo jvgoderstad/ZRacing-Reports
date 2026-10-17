@@ -82,3 +82,24 @@ def test_results_since_filters_on_the_race_start_in_the_database():
     query = client.queries[0]
     assert next(c for c in query if c[0] == "select")[1].startswith("*, races!inner(*)")
     assert ("gte", "races.started_at", "2026-07-01T00:00:00+00:00") in query
+
+
+def test_the_field_is_upserted_in_one_request_and_read_back():
+    from zracing.models import FieldPower
+
+    client = FakeClient(responses=[[], [{"race_id": "9", "zwift_id": 7, "weight_kg": "70",
+                                        "started_at": "2026-10-01T10:00:00+00:00",
+                                        "peak_20m": 250}]])
+    store = SupabaseStore(client)
+    store.save_field([FieldPower("9", 7, None, 70.0, peak_20m=250),
+                      FieldPower("9", 8, None, 80.0, peak_20m=260)])
+    upsert = next(call for call in client.queries[0] if call[0] == "upsert")
+    assert [row["zwift_id"] for row in upsert[1]] == [7, 8]
+    assert ("table", "field_powers") in client.queries[0]
+    store.save_field([])  # nothing to send, no request
+    assert len(client.queries) == 1
+
+    from datetime import UTC, datetime
+
+    rows = store.field_since(datetime(2026, 9, 1, tzinfo=UTC))
+    assert rows[0].weight_kg == 70.0 and rows[0].peak_20m == 250 and rows[0].peak_5s is None

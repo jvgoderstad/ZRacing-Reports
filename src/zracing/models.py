@@ -242,6 +242,29 @@ class StoredResult:
         return self.result.race_id
 
 
+CURVE_FIELDS = ("peak_5s", "peak_15s", "peak_30s", "peak_1m", "peak_2m", "peak_5m", "peak_20m")
+
+
+@dataclass(frozen=True, slots=True)
+class FieldPower:
+    """One rider's power curve in one race: anyone in the field, member or not.
+
+    The population the style percentiles are read against. Only riders with a
+    weight and a 20-minute number are kept, and never a flagged power file."""
+
+    race_id: str
+    zwift_id: int
+    started_at: datetime | None
+    weight_kg: float
+    peak_5s: int | None = None
+    peak_15s: int | None = None
+    peak_30s: int | None = None
+    peak_1m: int | None = None
+    peak_2m: int | None = None
+    peak_5m: int | None = None
+    peak_20m: int | None = None
+
+
 @dataclass(slots=True)
 class HeadToHead:
     """Aggregated record between two members."""

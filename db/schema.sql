@@ -99,6 +99,25 @@ alter table results add column if not exists avg_hr    integer;
 alter table results add column if not exists max_hr    integer;
 alter table results add column if not exists weight_kg numeric;
 
+-- Everyone's power curve in the members' races, members or not: the population
+-- /style ranks a rider against. Keyed by ZwiftPower's own ids; no link to the
+-- tables above, since almost nobody here is a member.
+create table if not exists field_powers (
+  race_id     text        not null,  -- zwift_event_id
+  zwift_id    bigint      not null,
+  started_at  timestamptz,
+  weight_kg   numeric     not null,
+  peak_5s     integer,
+  peak_15s    integer,
+  peak_30s    integer,
+  peak_1m     integer,
+  peak_2m     integer,
+  peak_5m     integer,
+  peak_20m    integer,
+  primary key (race_id, zwift_id)
+);
+create index if not exists field_powers_started_idx on field_powers (started_at);
+
 -- Poller bookkeeping that must survive between runs. Each poll cycle is a
 -- fresh process on GitHub Actions; the watchdog's dead-cycle count, each group
 -- card's message id and the last weekly recap live here.
@@ -122,6 +141,7 @@ alter table members      enable row level security;
 alter table races        enable row level security;
 alter table results      enable row level security;
 alter table poller_state enable row level security;
+alter table field_powers enable row level security;
 
 -- Retired tables, from when the bot had seasons and a Clean rating. Nothing
 -- reads them; uncomment to tidy up an older project.

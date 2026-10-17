@@ -103,7 +103,7 @@ COMMANDS: list[dict[str, Any]] = [
     },
     {
         "name": "style",
-        "description": "Sprinter, puncheur or diesel: your power curve against the group's",
+        "description": "Sprinter, climber, TT…: where your power curve ranks among Zwift racers",
         "options": [
             {
                 "name": "member",

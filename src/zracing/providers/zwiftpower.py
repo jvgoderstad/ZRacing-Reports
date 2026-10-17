@@ -16,11 +16,12 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
 from typing import Any
 
 from zracing.config import Config
-from zracing.models import Member, RaceDetection, RaceResult
+from zracing.models import FieldPower, Member, RaceDetection, RaceResult
 from zracing.providers import mapping
 
 log = logging.getLogger(__name__)
@@ -96,6 +97,16 @@ class ZwiftPowerProvider:
             field_size_cat=in_cat,
             event=entry.event,
         )
+
+    def fetch_field(self, race_id: str, started_at: datetime | None) -> list[FieldPower]:
+        """Everyone's power curve in one race. Free right after `fetch_result`
+        for the same race: both read the one cached payload."""
+        entry = self._result_rows(race_id)
+        if entry is None:
+            return []
+        powers = (mapping.field_power_from_row(row, race_id=race_id, started_at=started_at)
+                  for row in entry.rows)
+        return [p for p in powers if p is not None]
 
     # -- internals ------------------------------------------------------------
 

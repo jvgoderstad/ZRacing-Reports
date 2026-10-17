@@ -25,7 +25,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from zracing.models import Flag, RaceDetection, RaceResult, Status
+from zracing.models import FieldPower, Flag, RaceDetection, RaceResult, Status
 
 # Review markers, in the order they should be reported. `flag` is deliberately
 # absent: in ZwiftPower's results payload that key is the rider's nationality,
@@ -217,6 +217,33 @@ def result_from_result_row(
         extra_flags=extra,
         status=status_for(flags, is_final),
         is_final=is_final,
+    )
+
+
+def field_power_from_row(
+    row: dict[str, Any], *, race_id: str, started_at: datetime | None
+) -> FieldPower | None:
+    """Any rider's power curve from a result row, or None when it cannot count:
+    no rider id, no weight, no 20-minute power, or a file ZwiftPower flagged."""
+    zwift_id = as_int(row.get("zwid"))
+    weight = as_float(row.get("weight"))
+    peak_20m = as_int(row.get("w1200"))
+    if not zwift_id or not weight or weight <= 0 or not peak_20m:
+        return None
+    if Flag.POWER_ANOMALY in read_flags(row)[0]:
+        return None
+    return FieldPower(
+        race_id=race_id,
+        zwift_id=zwift_id,
+        started_at=started_at,
+        weight_kg=weight,
+        peak_5s=as_int(row.get("w5")) or None,
+        peak_15s=as_int(row.get("w15")) or None,
+        peak_30s=as_int(row.get("w30")) or None,
+        peak_1m=as_int(row.get("w60")) or None,
+        peak_2m=as_int(row.get("w120")) or None,
+        peak_5m=as_int(row.get("w300")) or None,
+        peak_20m=peak_20m,
     )
 
 

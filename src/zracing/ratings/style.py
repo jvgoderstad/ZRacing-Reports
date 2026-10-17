@@ -1,16 +1,20 @@
-"""Rider style: the shape of a power curve, measured against the group's.
+"""Rider style: where a power curve ranks highest among Zwift racers.
 
-Every duration is read as the rider's best W/kg divided by the group's average
-best W/kg at that duration, so 1.10 is "10% above the group". Where the curve
-is strongest relative to the group names the style:
+Every duration is read as a percentile of the population (see population.py):
+everyone in the members' races, the members included, each at their best in
+the window. The duration where the rider ranks highest names the style, the
+way ZwiftRacing.app names its phenotypes:
 
-    Sprinter     5s and 15s
-    Puncheur     30s to 2m
-    Diesel       5m and 20m
-    All-rounder  no part of the curve stands out by STANDOUT or more
+    Sprinter     5s, 15s, 30s
+    Puncheur     1m, 2m
+    Pursuiter    5m
+    Climber      20m, in W/kg
+    TT           20m, in watts
+    All-rounder  the best rank is no more than STANDOUT points above the average
 
-It compares members with each other, not with the world: a group of climbers
-still has a sprinter. Power anomalies never count (see records.best_wkg).
+Both W/kg and watts are ranked, so a heavy rider's raw power still counts. The
+group only supplies the rank among members shown beside each number. Power
+anomalies never count (see records.best_wkg).
 """
 
 from __future__ import annotations
@@ -19,24 +23,28 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from zracing.models import Member, StoredResult
+from zracing.ratings.population import Population
 from zracing.ratings.records import CURVE, best_wkg, counts
 
-MIN_RIDERS = 3
-"""Fewer riders with power than this and "the group" means very little."""
-STANDOUT = 0.06
+STANDOUT = 5.0
+"""Percentile points the best rank must clear the average by to stand out."""
 RADAR_FLOOR = 0.2
-"""The radar's inner ring: where the group's lowest sits, so nobody is a dot."""
+"""The radar's inner ring: the population's lowest, so nobody is a dot."""
 
-ZONES: dict[str, tuple[str, ...]] = {
-    "Sprinter": ("peak_5s", "peak_15s"),
-    "Puncheur": ("peak_30s", "peak_1m", "peak_2m"),
-    "Diesel": ("peak_5m", "peak_20m"),
+TYPES = {
+    "peak_5s": "Sprinter", "peak_15s": "Sprinter", "peak_30s": "Sprinter",
+    "peak_1m": "Puncheur", "peak_2m": "Puncheur",
+    "peak_5m": "Pursuiter",
+    "peak_20m": "Climber",
 }
 BLURBS = {
-    "Sprinter": "Strongest in short, explosive efforts: the bunch kick and the jump.",
-    "Puncheur": "Best from 30 seconds to 2 minutes: short climbs, attacks, bridging.",
-    "Diesel": "Stronger the longer it goes: breakaways, long climbs and steady pulls.",
-    "All-rounder": "No part of the curve stands out from the rest of the group.",
+    "Sprinter": "Ranks highest in short, explosive efforts: the bunch kick and the jump.",
+    "Puncheur": "Ranks highest from 1 to 2 minutes: short climbs, attacks, bridging.",
+    "Pursuiter": "Ranks highest over 5 minutes: long attacks, bridging, hard climbs.",
+    "Climber": "Ranks highest for 20 minutes in W/kg: long climbs and hard races.",
+    "TT": "Ranks highest for 20 minutes in raw watts: flat, fast and in the wind.",
+    "All-rounder": "No duration ranks well above the rest: even across the curve.",
+    "Unranked": "Not enough racers stored yet to rank against.",
 }
 
 
@@ -47,26 +55,25 @@ class Duration:
     wkg: float
     watts: int
     group_wkg: float
-    """The group's average best at this duration."""
-    group_best: float
-    """The best in the group at this duration: the radar's outer edge."""
-    group_low: float
-    """The lowest in the group at this duration: the radar's inner ring."""
+    """The members' average best at this duration."""
     rank: int
     of: int
+    """Rank among the members with power at this duration."""
+    pct: float | None = None
+    """Percentile of the population in W/kg: 90 means ahead of 90%."""
+    pct_watts: float | None = None
+    group_pct: float | None = None
+    """Where the members' average sits in the population."""
 
     @property
-    def ratio(self) -> float:
-        return self.wkg / self.group_wkg
+    def top(self) -> int:
+        """The 'top N%' a card shows; never top 0%."""
+        return max(1, round(100 - (self.pct or 0)))
 
-    def spread(self, wkg: float) -> float:
-        """Where `wkg` sits between the group's lowest and best, for the radar:
-        RADAR_FLOOR at the lowest, 1 at the best. A ratio of the best squeezes
-        everyone into the outer tenth, where shapes cannot be told apart."""
-        span = self.group_best - self.group_low
-        if span <= 0:
-            return 1.0
-        return RADAR_FLOOR + (1 - RADAR_FLOOR) * (wkg - self.group_low) / span
+    @staticmethod
+    def spread(pct: float | None) -> float:
+        """Where a percentile sits on the radar: RADAR_FLOOR at 0, 1 at 100."""
+        return RADAR_FLOOR + (1 - RADAR_FLOOR) * (pct or 0) / 100
 
 
 @dataclass(slots=True)
@@ -74,24 +81,26 @@ class Style:
     member: Member
     riders: int
     """Members with power in the window, this one included."""
+    population: int = 0
+    """Racers ranked against; 0 when the population is not built yet."""
     durations: list[Duration] = field(default_factory=list)
-    label: str = "All-rounder"
+    label: str = "Unranked"
+
+    @property
+    def ranked(self) -> bool:
+        return self.label != "Unranked"
 
     @property
     def blurb(self) -> str:
         return BLURBS[self.label]
 
     @property
-    def enough_riders(self) -> bool:
-        return self.riders >= MIN_RIDERS
-
-    @property
     def strongest(self) -> Duration | None:
-        return max(self.durations, key=lambda d: d.ratio, default=None)
+        return max(self.durations, key=lambda d: d.pct or 0, default=None)
 
     @property
     def weakest(self) -> Duration | None:
-        return min(self.durations, key=lambda d: d.ratio, default=None)
+        return min(self.durations, key=lambda d: d.pct or 0, default=None)
 
 
 def _bests(results: list) -> dict[str, tuple[float, int]]:
@@ -108,8 +117,24 @@ def members_in(history: Iterable[StoredResult]) -> list[Member]:
     return list({s.member.zwift_id: s.member for s in history}.values())
 
 
-def style(member: Member, members: Iterable[Member], history: Iterable[StoredResult]) -> Style:
-    """This member's style against everyone with power in `history`."""
+def label_for(durations: list[Duration]) -> str:
+    """The style from ranked durations, by the rules in the module docstring."""
+    points = [(d.pct, d.name, "wkg") for d in durations if d.pct is not None]
+    points += [(d.pct_watts, d.name, "watts") for d in durations if d.pct_watts is not None]
+    if not points:
+        return "Unranked"
+    # A tie between W/kg and watts goes to W/kg: TT is for watts that rank higher.
+    best, name, metric = max(points, key=lambda p: (p[0], p[2] == "wkg"))
+    if best - sum(p for p, _, _ in points) / len(points) <= STANDOUT:
+        return "All-rounder"
+    if name == "peak_20m" and metric == "watts":
+        return "TT"
+    return TYPES[name]
+
+
+def style(member: Member, members: Iterable[Member], history: Iterable[StoredResult],
+          population: Population | None = None) -> Style:
+    """This member's style against `population`, ranked among the members too."""
     history = list(history)
     curves = {}
     for m in members:
@@ -117,7 +142,9 @@ def style(member: Member, members: Iterable[Member], history: Iterable[StoredRes
         bests = _bests(mine)
         if bests:
             curves[m.zwift_id] = bests
-    data = Style(member=member, riders=len(curves))
+    usable = population is not None and population.usable
+    data = Style(member=member, riders=len(curves),
+                 population=population.riders if usable else 0)
     own = curves.get(member.zwift_id)
     if not own:
         return data
@@ -126,17 +153,14 @@ def style(member: Member, members: Iterable[Member], history: Iterable[StoredRes
             continue
         values = [c[name][0] for c in curves.values() if name in c]
         wkg, watts = own[name]
-        rank = 1 + sum(v > wkg for v in values)
-        data.durations.append(Duration(name, label, wkg, watts, sum(values) / len(values),
-                                       max(values), min(values), rank, len(values)))
-    ratios = {d.name: d.ratio for d in data.durations}
-    scores = {}
-    for zone, names in ZONES.items():
-        found = [ratios[n] for n in names if n in ratios]
-        if found:
-            scores[zone] = sum(found) / len(found)
-    if data.enough_riders and len(scores) >= 2:
-        top = max(scores, key=scores.get)
-        if scores[top] - min(scores.values()) >= STANDOUT:
-            data.label = top
+        group = sum(values) / len(values)
+        d = Duration(name, label, wkg, watts, group, 1 + sum(v > wkg for v in values),
+                     len(values))
+        if usable:
+            d.pct = population.percentile(name, wkg)
+            d.pct_watts = population.percentile(name, watts, "watts")
+            d.group_pct = population.percentile(name, group)
+        data.durations.append(d)
+    if usable:
+        data.label = label_for(data.durations)
     return data

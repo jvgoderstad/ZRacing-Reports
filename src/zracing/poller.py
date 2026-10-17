@@ -19,7 +19,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from zracing.bot.cards import Card, render_card, render_group_card
@@ -28,8 +28,10 @@ from zracing.digest import build_digest, week_end
 from zracing.models import Member, RaceDetection, RaceResult, Status, StoredResult
 from zracing.monthly import monthly_data, monthly_text, previous_month
 from zracing.providers.base import ResultsProvider
+from zracing.ratings import population
 from zracing.ratings.moments import milestones, rivalries
 from zracing.ratings.records import new_pbs
+from zracing.ratings.window import cutoff
 from zracing.render.service import image_url, version
 from zracing.revision import apply_revision, is_due
 from zracing.storage.base import Store
@@ -39,6 +41,8 @@ log = logging.getLogger(__name__)
 WATCHDOG_KEY = "watchdog"
 DIGEST_KEY = "digest"
 MONTHLY_KEY = "monthly"
+POPULATION_MAX_AGE = timedelta(hours=12)
+"""Rebuild the population at least this often, so the window keeps sliding."""
 
 
 def history_key(zwift_id: int) -> str:
@@ -91,6 +95,8 @@ class Poller:
         self.store = store
         self.publisher = publisher
         self.config = config
+        self._field_saved: set[str] = set()
+        """Races whose field this process has stored: one save per race."""
 
     # -- cycle ----------------------------------------------------------------
 
@@ -108,6 +114,7 @@ class Poller:
         await self._watchdog(report, members)
         await self._digest(members)
         await self._monthly(members)
+        await self.rebuild_population()
         log.info(
             "cycle: %d detections, %d posted, %d rechecked, %d edited, %d final, "
             "%d group, %d imported, %d errors",
@@ -212,6 +219,7 @@ class Poller:
             log.info("race %s has no row for %s yet", detection.race_id, member.display_name)
             return None
         result = _with_detection_metadata(result, detection)
+        await self._save_field(result.race_id, result.started_at)
         if imported:
             # Days old: ZwiftPower's review is long over, so never re-check it.
             status = Status.FINAL if result.status is Status.PROVISIONAL else result.status
@@ -276,6 +284,66 @@ class Poller:
         await asyncio.to_thread(self.store.save_result, updated)
         return updated
 
+    # -- population -----------------------------------------------------------
+
+    async def _save_field(self, race_id: str, started_at: datetime | None) -> bool:
+        """Store everyone's power in a race the provider just fetched. False if
+        nothing could be stored. Never fatal: a missing field only thins the
+        population a little."""
+        fetch = getattr(self.provider, "fetch_field", None)
+        if not callable(fetch) or race_id in self._field_saved:
+            return race_id in self._field_saved
+        try:
+            powers = await asyncio.to_thread(fetch, race_id, started_at)
+            await asyncio.to_thread(self.store.save_field, powers)
+        except Exception:
+            log.exception("failed to store the field of race %s", race_id)
+            return False
+        self._field_saved.add(race_id)
+        return True
+
+    async def rebuild_population(self, force: bool = False) -> population.Population | None:
+        """Recompute the style population when a race came in or it has aged."""
+        try:
+            state = await asyncio.to_thread(self.store.get_state, population.STATE_KEY)
+            built = state.get("computed_at")
+            stale = not built or utcnow() - datetime.fromisoformat(built) > POPULATION_MAX_AGE
+            if not (force or self._field_saved or stale):
+                return None
+            start = cutoff(self.config.stats_window_days) or datetime(1970, 1, 1, tzinfo=UTC)
+            powers = await asyncio.to_thread(self.store.field_since, start)
+            built = population.build(powers, utcnow().isoformat())
+            await asyncio.to_thread(self.store.set_state, population.STATE_KEY, built.as_state())
+            return built
+        except Exception:
+            log.exception("population rebuild failed")
+            return None
+
+    async def import_field(self, days: int, budget_s: float | None = None) -> int:
+        """Store the field of every stored race from the last `days` (0 is all)
+        whose field is not stored yet, then rebuild the population.
+
+        One ZwiftPower request per race; a re-run skips what is stored."""
+        started = time.monotonic()
+        start = cutoff(days) or datetime(1970, 1, 1, tzinfo=UTC)
+        have = {p.race_id for p in await asyncio.to_thread(self.store.field_since, start)}
+        races: dict[str, datetime | None] = {}
+        for stored in await asyncio.to_thread(self.store.results_since, start):
+            races.setdefault(stored.race_id, stored.result.started_at)
+        stored_count = 0
+        for race_id, started_at in races.items():
+            if race_id in have:
+                continue
+            if budget_s is not None and time.monotonic() - started > budget_s:
+                log.warning("field import stopped at its time budget; run it again to continue")
+                break
+            if await self._save_field(race_id, started_at):
+                stored_count += 1
+        built = await self.rebuild_population(force=True)
+        log.info("stored the field of %d races; population %d riders", stored_count,
+                 built.riders if built else 0)
+        return stored_count
+
     # -- refresh --------------------------------------------------------------
 
     async def import_history(self, days: int = 0, budget_s: float | None = None) -> int:
@@ -319,6 +387,7 @@ class Poller:
                         self.store.set_state, history_key(zwift_id),
                         {"imported": now.isoformat(), "days": days or "all"},
                     )
+        await self.rebuild_population()
         log.info("imported %d past results (%d errors)%s", report.imported, report.errors,
                  "" if done else " — not finished")
         return report.imported

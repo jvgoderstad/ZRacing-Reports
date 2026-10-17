@@ -1,4 +1,6 @@
 # Store every past race each member has on ZwiftPower, without posting a card.
+# Or, with "what: field", everyone's power in the races already stored: the
+# population /style ranks riders against.
 #
 # Run by hand from the Actions tab, once, after linking members — or again any
 # time: it skips everything already stored. One ZwiftPower request per race at
@@ -13,6 +15,11 @@ on:
         description: "How far back, in days (0 = everything on ZwiftPower)"
         required: false
         default: "0"
+      what:
+        description: "history = members' past races; field = everyone's power in stored races"
+        type: choice
+        options: [history, field]
+        default: history
 
 # Shares the poller's lane: an import and a poll cycle never run at once.
 concurrency:
@@ -42,4 +49,5 @@ jobs:
           RESULTS_WEBHOOK_URL: ${{ secrets.RESULTS_WEBHOOK_URL }}
           ALERTS_WEBHOOK_URL: ${{ secrets.ALERTS_WEBHOOK_URL }}
           DAYS: ${{ inputs.days }}
-        run: zracing import-history --days "${DAYS:-0}" --budget-minutes 165
+          WHAT: ${{ inputs.what }}
+        run: zracing "import-${WHAT:-history}" --days "${DAYS:-0}" --budget-minutes 165
