@@ -422,3 +422,22 @@ def test_standings_overview_replies_with_an_image(imaged):
     embed = dispatch(interaction("standings"), handlers)["data"]["embeds"][0]
     assert embed["title"] == "Series standings"
     assert embed["image"]["url"].startswith("https://z.example/api/image?kind=series&v=")
+
+
+def test_leaderboard_and_form_reply_with_images(imaged):
+    handlers, _ = imaged
+    board = dispatch(interaction("leaderboard", [{"name": "metric", "value": "wkg"}]), handlers)
+    embed = board["data"]["embeds"][0]
+    assert embed["title"] == "Leaderboard — Average race W/kg"
+    assert "kind=leaderboard&metric=wkg&v=" in embed["image"]["url"]
+    default = dispatch(interaction("leaderboard"), handlers)["data"]["embeds"][0]
+    assert "metric=20m" in default["image"]["url"]
+    form = dispatch(interaction("form"), handlers)["data"]["embeds"][0]
+    assert form["title"] == "jorgen — form"
+    assert "kind=form&rider=1001&v=" in form["image"]["url"]
+
+
+def test_form_needs_a_link(commands):
+    handlers, _ = commands
+    response = dispatch(interaction("form", user_id=99), handlers)
+    assert "has not linked" in text(response)

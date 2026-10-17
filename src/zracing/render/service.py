@@ -20,7 +20,7 @@ from zracing.config import Config
 from zracing.storage.base import Store
 
 KINDS = ("result", "group", "profile", "records", "h2h", "standings", "series", "digest",
-         "ping")
+         "leaderboard", "form", "monthly", "ping")
 
 
 def version(*parts: object) -> str:
@@ -86,6 +86,35 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
             raise NotFound
         history = recent(store.all_results(), window_days)
         return images.h2h_card(head_to_head(a, b, history), history, days=window_days)
+
+    if kind == "leaderboard":
+        from zracing.ratings.leaderboard import METRICS, leaderboard
+
+        key = params["metric"]
+        if key not in METRICS:
+            raise ValueError(f"unknown metric {key!r}")
+        history = recent(store.all_results(), window_days)
+        return images.leaderboard_card(key, leaderboard(store.list_members(), history, key),
+                                       days=window_days)
+
+    if kind == "form":
+        from zracing.config import utcnow
+        from zracing.ratings.form import form
+
+        member = store.get_member_by_zwift_id(int(params["rider"]))
+        if member is None:
+            raise NotFound
+        history = recent(store.all_results(), window_days)
+        return images.form_card(form(member, history, utcnow()), days=window_days)
+
+    if kind == "monthly":
+        from zracing.monthly import monthly_data
+
+        start = datetime.fromisoformat(params["month"]).replace(tzinfo=UTC)
+        data = monthly_data(store.list_members(), store.all_results(), start)
+        if data is None:
+            raise NotFound
+        return images.monthly_card(data)
 
     if kind == "series":
         from zracing.ratings.standings import standings

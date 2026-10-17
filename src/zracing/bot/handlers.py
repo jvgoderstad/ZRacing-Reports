@@ -13,6 +13,8 @@ from zracing.bot import views
 from zracing.bot.cards import event_url
 from zracing.config import Config, utcnow
 from zracing.models import Member
+from zracing.ratings.form import form
+from zracing.ratings.leaderboard import METRICS, leaderboard
 from zracing.ratings.records import position, records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
 from zracing.ratings.window import recent
@@ -143,6 +145,29 @@ class Commands:
         text = views.standings_table(standings(members, groups[name]), name)
         url = image_url(self.config, "standings", version(text), series=name)
         return _image_reply(text, url, name)
+
+    # -- /leaderboard and /form -----------------------------------------------
+
+    def leaderboard(self, metric: str | None = None) -> Reply:
+        key = metric if metric in METRICS else "20m"
+        entries = leaderboard(self.store.list_members(), self._recent(), key)
+        text = views.leaderboard_text(key, entries)
+        shown = [(e.member.zwift_id, round(e.value, 3), e.detail) for e in entries]
+        url = image_url(self.config, "leaderboard", version(text, shown), metric=key)
+        return _image_reply(text, url, f"Leaderboard — {METRICS[key].label}")
+
+    def form(self, discord_id: int, display_name: str) -> Reply:
+        member = self.store.get_member_by_discord_id(discord_id)
+        if member is None:
+            return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
+        now = utcnow()
+        data = form(member, self._recent(), now)
+        text = views.form_text(data)
+        # The 30-day split moves with the date, so the day is part of the version.
+        seen = [(r.race_id, r.wkg, r.position_cat) for r in data.races]
+        url = image_url(self.config, "form", version(text, seen, now.date()),
+                        rider=member.zwift_id)
+        return _image_reply(text, url, f"{member.display_name} — form")
 
     # -- /race ----------------------------------------------------------------
 

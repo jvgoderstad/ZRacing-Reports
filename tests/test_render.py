@@ -124,3 +124,35 @@ def test_image_urls_carry_a_version(config):
     url = image_url(public, "result", version("a"), race=1, rider=2)
     assert url == f"https://z.example/api/image?kind=result&race=1&rider=2&v={version('a')}"
     assert version("a") != version("b")
+
+
+def test_new_cards_render(members, race):
+    from datetime import UTC, datetime
+
+    from zracing.monthly import monthly_data
+    from zracing.ratings.form import form
+    from zracing.ratings.leaderboard import METRICS, leaderboard
+
+    _, others = race
+    for key in METRICS:
+        assert size(images.leaderboard_card(key, leaderboard(members, others, key)))[0] == 1000
+    assert size(images.leaderboard_card("20m", []))[0] == 1000
+    now = datetime(2026, 9, 1, tzinfo=UTC)
+    assert size(images.form_card(form(members[0], others, now)))[0] == 1000
+    assert size(images.form_card(form(members[0], [], now)))[0] == 1000
+    data = monthly_data(members, others, datetime(2026, 8, 1, tzinfo=UTC))
+    assert size(images.monthly_card(data))[0] == 1000
+
+
+def test_service_renders_the_new_kinds(members, race):
+    _, others = race
+    store = MemoryStore(members=members)
+    for stored in others:
+        store.save_result(stored)
+    assert size(render("leaderboard", {"metric": "wkg"}, store, 0))[0] == 1000
+    assert size(render("form", {"rider": "1001"}, store, 0))[0] == 1000
+    assert size(render("monthly", {"month": "2026-08-01"}, store, 0))[0] == 1000
+    with pytest.raises(NotFound):
+        render("monthly", {"month": "2020-01-01"}, store, 0)
+    with pytest.raises(ValueError):
+        render("leaderboard", {"metric": "nope"}, store, 0)

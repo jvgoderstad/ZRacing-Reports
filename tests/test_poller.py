@@ -57,8 +57,9 @@ class FakePublisher:
 
 @pytest.fixture
 def config():
-    # The digest has its own tests; keep it out of the cycles below.
-    return Config(digest_weekday=-1)
+    # The digest and monthly awards have their own tests; keep them out of the
+    # cycles below, which run on today's date.
+    return Config(digest_weekday=-1, monthly_awards=False)
 
 
 @pytest.fixture
@@ -499,6 +500,44 @@ async def test_no_digest_before_the_hour(store, monkeypatch):
     assert store.get_state("digest") == {}
 
 
+# -- monthly awards -------------------------------------------------------------
+
+
+async def test_monthly_awards_post_once_on_the_first(store, monkeypatch):
+    from datetime import UTC, datetime
+
+    import zracing.poller as poller_module
+
+    first = datetime(2026, 11, 1, 8, 0, tzinfo=UTC)
+    monkeypatch.setattr(poller_module, "utcnow", lambda: first)
+    store.save_result(
+        StoredResult(
+            result=make_result(race_id="1", started_at=first - timedelta(days=5), is_final=True),
+            member=store.get_member_by_zwift_id(1001),
+            discord_message_id=1,
+        )
+    )
+    poller, _, publisher = make_poller(store, Config(digest_weekday=-1), detections=[])
+    await poller.run_cycle()
+    await poller.run_cycle()
+    awards = [card for card in publisher.posted if card.title.startswith("🏆")]
+    assert len(awards) == 1
+    assert awards[0].title == "🏆 October awards"
+    assert "Most races: jorgen" in awards[0].as_text()
+    assert store.get_state("monthly") == {"month": "2026-10"}
+
+
+async def test_no_monthly_awards_on_other_days(store, monkeypatch):
+    from datetime import UTC, datetime
+
+    import zracing.poller as poller_module
+
+    monkeypatch.setattr(poller_module, "utcnow", lambda: datetime(2026, 11, 2, 9, tzinfo=UTC))
+    poller, _, publisher = make_poller(store, Config(digest_weekday=-1), detections=[])
+    await poller.run_cycle()
+    assert store.get_state("monthly") == {}
+
+
 # -- history import -------------------------------------------------------------
 
 
@@ -580,7 +619,7 @@ async def test_a_member_with_no_profile_this_cycle_is_not_marked_done(store, con
 
 async def test_import_can_be_turned_off(store):
     poller, provider, _ = make_poller(
-        store, Config(history_days=0, digest_weekday=-1),
+        store, Config(history_days=0, digest_weekday=-1, monthly_awards=False),
         detections=[detection(race_id="1", started_at=past(10))],
         results={("1", 1001): make_result(race_id="1", started_at=past(10))},
     )

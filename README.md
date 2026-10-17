@@ -156,7 +156,9 @@ see what the bot would post.
 | Command | Does |
 |---|---|
 | `/link <zwift-id> [@member]` | Map a Discord user to a Zwift rider — yourself, or with `member`, someone else (needs Manage Server) |
-| `/profile [@member]` | All-time record and last 5 races |
+| `/profile [@member]` | Record, trends, recent races and a category estimate (95% of best 20m against ZwiftPower's W/kg and watts lines) |
+| `/form [@member]` | The last 30 days against the rest of the window: W/kg and finishes with rolling averages, and a trend |
+| `/leaderboard [metric]` | Every member ranked on one number: best 20m/5m/1m/15s W/kg, average W/kg or finish, races, wins, podiums, points |
 | `/records [@member]` | Personal bests: best finish, 20m/5m/1m power, race W/kg |
 | `/h2h @member` | Head-to-head: scoreline, side-by-side stats, both power curves in W/kg, gap trend and every race you rode together |
 | `/standings [series]` | One series' table, or every series and its leader — start typing to pick |
@@ -193,6 +195,13 @@ result against everything stored when marking PBs.
 - **A weekly recap** every Monday (`DIGEST_WEEKDAY`, 0–6, or -1 to turn it off)
   from 07:00 UTC (`DIGEST_HOUR`): races per rider, wins, podiums, PBs, races
   ridden together. Built from stored results; it costs ZwiftPower nothing.
+- **Milestones** on a card: 10th, 25th, 50th… race tracked, first recorded win
+  or podium, and moving up a category.
+- **Rivalry lines** on a card: "First time ahead of Sondre in 4 races", "3 in a
+  row ahead of Erik" — from earlier races the two of you rode together.
+- **Monthly awards** on the 1st (`MONTHLY_AWARDS`, on by default) from
+  `DIGEST_HOUR`: most races, best finish, biggest W/kg gain on the 60 days
+  before, biggest PB in percent, and the rivalry of the month.
 
 ## Result revision
 

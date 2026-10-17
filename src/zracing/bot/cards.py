@@ -181,6 +181,8 @@ def render_card(
     *,
     others: list[StoredResult] | None = None,
     pbs: list[str] | None = None,
+    milestones: list[str] | None = None,
+    rivalries: list[str] | None = None,
 ) -> Card:
     """Build the card for one member's finish."""
     result = stored.result
@@ -203,16 +205,25 @@ def render_card(
         lines.append("")
         lines.append("    🔥 PB  " + "  ·  ".join(pbs))
 
-    beat = beat_line(result, others or [])
-    if beat:
+    if milestones:
         lines.append("")
+        lines.append("    🏅 " + "  ·  ".join(milestones))
+
+    beat = beat_line(result, others or [])
+    if beat or rivalries:
+        lines.append("")
+    if beat:
         lines.append(f"    {beat}")
+    for line in rivalries or []:
+        lines.append(f"    ⚔️ {line}")
 
     bits = [stored.member.display_name, placing]
     if result.wkg:
         bits.append(f"{result.wkg:.1f} W/kg")
     if pbs:
         bits.append(f"🔥 {len(pbs)} PB{'s' if len(pbs) > 1 else ''}")
+    if milestones:
+        bits.append(f"🏅 {milestones[0]}")
     bits.append(STATUS_FOOTERS.get(result.status, ""))
     return Card(
         title=_title(result),

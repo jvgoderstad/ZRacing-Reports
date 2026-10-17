@@ -91,6 +91,8 @@ class Config:
     it off."""
     digest_hour: int = 7
     """UTC hour from which the poll cycle posts it — the first cycle after."""
+    monthly_awards: bool = True
+    """Post last month's awards on the 1st, from DIGEST_HOUR."""
 
     @classmethod
     def from_env(cls) -> Config:

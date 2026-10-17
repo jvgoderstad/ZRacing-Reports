@@ -145,3 +145,25 @@ def earlier(stored: StoredResult, history: Iterable[StoredResult]) -> list[RaceR
         and other.race_id != stored.race_id
         and _before(other.result, result)
     ]
+
+
+def race_wkg(result: RaceResult) -> float | None:
+    """Average W/kg for the race, from ZwiftPower's figure or power over weight."""
+    if result.wkg:
+        return result.wkg
+    if result.avg_power and result.weight_kg:
+        return result.avg_power / result.weight_kg
+    return None
+
+
+def best_wkg(results: Iterable[RaceResult], name: str) -> tuple[float, int] | None:
+    """Best W/kg for one power duration (a RaceResult field), with the watts
+    behind it. Weight comes from the same race; power anomalies never count."""
+    best = None
+    for result in results:
+        watts = getattr(result, name)
+        if watts and result.weight_kg and power_counts(result):
+            wkg = watts / result.weight_kg
+            if best is None or wkg > best[0]:
+                best = (wkg, watts)
+    return best
