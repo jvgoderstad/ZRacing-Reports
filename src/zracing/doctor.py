@@ -21,7 +21,7 @@ import base64
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
@@ -299,10 +299,14 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         return
     report.add(OK, f"logged in, {len(rows)} races for {zwift_id}; most recent:")
     cutoff = utcnow() - timedelta(hours=config.backfill_window_hours)
-    for row in rows[-5:][::-1]:
-        detection = mapping.detection_from_profile_row(row, zwift_id)
-        if detection is None:
-            continue
+    # ZwiftPower's race log is not in date order, so sort before taking the top.
+    detections = [
+        detection
+        for row in rows
+        if (detection := mapping.detection_from_profile_row(row, zwift_id)) is not None
+    ]
+    detections.sort(key=lambda d: d.started_at or datetime.min.replace(tzinfo=UTC), reverse=True)
+    for detection in detections[:5]:
         when = f"{detection.started_at:%Y-%m-%d}" if detection.started_at else "?"
         age = ""
         if detection.started_at and detection.started_at > cutoff:
