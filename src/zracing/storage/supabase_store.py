@@ -5,7 +5,7 @@ read from a browser when something looks wrong at seven in the morning.
 
 The schema keys races by `zwift_event_id` and members by `discord_id`; this
 class owns the translation between those natural keys and the surrogate ids the
-`results` and `ratings` tables use.
+`results` table uses.
 """
 
 from __future__ import annotations
