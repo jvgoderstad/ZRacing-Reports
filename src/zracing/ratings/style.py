@@ -24,6 +24,8 @@ from zracing.ratings.records import CURVE, best_wkg, counts
 MIN_RIDERS = 3
 """Fewer riders with power than this and "the group" means very little."""
 STANDOUT = 0.06
+RADAR_FLOOR = 0.2
+"""The radar's inner ring: where the group's lowest sits, so nobody is a dot."""
 
 ZONES: dict[str, tuple[str, ...]] = {
     "Sprinter": ("peak_5s", "peak_15s"),
@@ -45,12 +47,26 @@ class Duration:
     wkg: float
     watts: int
     group_wkg: float
+    """The group's average best at this duration."""
+    group_best: float
+    """The best in the group at this duration: the radar's outer edge."""
+    group_low: float
+    """The lowest in the group at this duration: the radar's inner ring."""
     rank: int
     of: int
 
     @property
     def ratio(self) -> float:
         return self.wkg / self.group_wkg
+
+    def spread(self, wkg: float) -> float:
+        """Where `wkg` sits between the group's lowest and best, for the radar:
+        RADAR_FLOOR at the lowest, 1 at the best. A ratio of the best squeezes
+        everyone into the outer tenth, where shapes cannot be told apart."""
+        span = self.group_best - self.group_low
+        if span <= 0:
+            return 1.0
+        return RADAR_FLOOR + (1 - RADAR_FLOOR) * (wkg - self.group_low) / span
 
 
 @dataclass(slots=True)
@@ -87,6 +103,11 @@ def _bests(results: list) -> dict[str, tuple[float, int]]:
     return out
 
 
+def members_in(history: Iterable[StoredResult]) -> list[Member]:
+    """The members who appear in these results, once each."""
+    return list({s.member.zwift_id: s.member for s in history}.values())
+
+
 def style(member: Member, members: Iterable[Member], history: Iterable[StoredResult]) -> Style:
     """This member's style against everyone with power in `history`."""
     history = list(history)
@@ -107,7 +128,7 @@ def style(member: Member, members: Iterable[Member], history: Iterable[StoredRes
         wkg, watts = own[name]
         rank = 1 + sum(v > wkg for v in values)
         data.durations.append(Duration(name, label, wkg, watts, sum(values) / len(values),
-                                       rank, len(values)))
+                                       max(values), min(values), rank, len(values)))
     ratios = {d.name: d.ratio for d in data.durations}
     scores = {}
     for zone, names in ZONES.items():

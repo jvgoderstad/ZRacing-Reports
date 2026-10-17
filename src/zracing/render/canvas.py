@@ -228,11 +228,39 @@ class Canvas:
                     self.dot(px_, py_, s.width - 1, BG)
         return h
 
+    def radar(self, cx: float, cy: float, r: float, labels: Sequence[str],
+              shapes: Sequence[tuple[Sequence[float], str]], label_size: int = 20) -> None:
+        """A spider chart: one axis per label, values 0..1, the first axis at the
+        top, going clockwise. Each shape is (values, colour), drawn translucent."""
+        n = len(labels)
+
+        def point(i: int, f: float) -> tuple[float, float]:
+            angle = -math.pi / 2 + 2 * math.pi * i / n
+            return cx + r * f * math.cos(angle), cy + r * f * math.sin(angle)
+
+        for ring in (0.25, 0.5, 0.75, 1.0):
+            self.draw.polygon([point(i, ring) for i in range(n)], outline=GRID, width=1)
+        for i, text in enumerate(labels):
+            self.draw.line((cx, cy, *point(i, 1.0)), fill=GRID, width=1)
+            lx, ly = point(i, 1.0 + 26 / r)
+            self.text(lx, ly, text, label_size, "semibold", fill=MUTED, anchor="mm")
+        for values, colour in shapes:
+            pts = [point(i, max(0.02, min(1.0, v))) for i, v in enumerate(values)]
+            layer = Image.new("RGBA", self.image.size, (0, 0, 0, 0))
+            ImageDraw.Draw(layer).polygon(pts, fill=_rgba(colour, 95))
+            self.image.paste(layer, (0, 0), layer)
+            self.draw.line([*pts, pts[0]], fill=colour, width=3, joint="curve")
+
     def _legend_mark(self, x: float, y: float, s: Series) -> None:
         if s.dashed:
             _dashed(self.draw, x, y, x + 28, y, s.colour, s.width)
         else:
             self.draw.line((x, y, x + 28, y), fill=s.colour, width=s.width)
+
+
+def _rgba(colour: str, alpha: int) -> tuple[int, int, int, int]:
+    colour = colour.lstrip("#")
+    return int(colour[0:2], 16), int(colour[2:4], 16), int(colour[4:6], 16), alpha
 
 
 def fit(value: str, face: ImageFont.FreeTypeFont, max_width: float) -> str:

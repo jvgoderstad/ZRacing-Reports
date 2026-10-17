@@ -29,7 +29,7 @@ from zracing.ratings.records import (
     race_wkg,
 )
 from zracing.ratings.standings import Standing, beat_line
-from zracing.ratings.style import Duration, Style
+from zracing.ratings.style import Duration, Style, members_in, style
 from zracing.ratings.window import basis
 from zracing.render.canvas import (
     ACCENT,
@@ -339,6 +339,9 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
     guess = estimate(counted)
     if guess:
         _category_gauge(c, guess)
+    profile = style(member, members_in(results), results)
+    if profile.durations:
+        _radar_panel(c, profile)
 
     last = [s.result for s in mine[-10:]]
     top = [(i, 100 * p / f) for i, r in enumerate(last, start=1)
@@ -936,16 +939,70 @@ def style_card(data: Style, days: int = 90) -> bytes:
              f"weakest · #{worst.rank} of {worst.of}"),
         ])
         _style_bars(c, data.durations)
-        mine = [(secs, d.wkg) for name, _, secs in CURVE for d in data.durations if d.name == name]
-        group = [(secs, d.group_wkg) for name, _, secs in CURVE
-                 for d in data.durations if d.name == name]
-        c.chart(PAD, c.y, INNER, 360, "Best power curve · W/kg",
-                [Series(mine, colour, _short(data.member.display_name)),
-                 Series(group, MUTED, "Group average", dashed=True, dots=False, width=3)],
-                x_ticks=CURVE_TICKS, log_x=True, y_format=lambda v: f"{v:.1f}")
-        c.y += 360 + GAP
+        h = 560
+        c.panel(PAD, c.y, INNER, h)
+        c.label(PAD + 24, c.y + 22, "Power radar · W/kg")
+        _radar_legend(c, PAD + INNER - 24, c.y + 22, data, anchor_right=True)
+        _radar(c, PAD + INNER / 2, c.y + 290, 180, data, label_size=22)
+        c.text(PAD + INNER / 2, c.y + h - 36,
+               "Outer edge = best in the group at that duration · inner ring = lowest",
+               19, fill=MUTED, anchor="ma")
+        c.y += h + GAP
     _footer(c, f"{basis(days)} · against the members, not the world", "zRacing Reports")
     return c.png()
+
+
+def _rider_colour(data: Style) -> str:
+    """The rider's shape on the radar: the style's colour, orange for an all-rounder
+    (whose label colour is grey, which would vanish against the grid)."""
+    return ACCENT if data.label == "All-rounder" else STYLE_COLOURS[data.label]
+
+
+def _radar(c: Canvas, cx: float, cy: float, r: float, data: Style,
+           label_size: int = 20) -> None:
+    """The rider over the group average, each axis as a share of the group's best."""
+    d = data.durations
+    c.radar(cx, cy, r, [x.label for x in d], [
+        ([x.spread(x.group_wkg) for x in d], BLUE),
+        ([x.spread(x.wkg) for x in d], _rider_colour(data)),
+    ], label_size=label_size)
+
+
+def _radar_legend(c: Canvas, x: float, y: float, data: Style, anchor_right: bool = False) -> None:
+    items = [(_short(data.member.display_name), _rider_colour(data)), ("Group average", BLUE)]
+    if anchor_right:
+        for text, colour in reversed(items):
+            w = c.width_of(text, 19, "semibold")
+            c.text(x, y + 2, text, 19, "semibold", fill=MUTED, anchor="ra")
+            c.dot(x - w - 14, y + 13, 7, colour)
+            x -= w + 40
+        return
+    for text, colour in items:
+        c.dot(x + 7, y + 13, 7, colour)
+        c.text(x + 22, y + 2, text, 19, "semibold", fill=MUTED)
+        y += 32
+
+
+def _radar_panel(c: Canvas, data: Style) -> None:
+    """Profile's compact power profile: the radar, and the style beside it."""
+    h = 350
+    c.panel(PAD, c.y, INNER, h)
+    c.label(PAD + 24, c.y + 22, "Power profile")
+    _radar(c, PAD + 230, c.y + 205, 108, data, label_size=18)
+    x = PAD + 470
+    colour = STYLE_COLOURS[data.label]
+    c.text(x, c.y + 62, "STYLE", 18, "bold", fill=LABEL)
+    c.text(x, c.y + 86, data.label if data.enough_riders else "Too few riders", 34, "bold",
+           fill=colour)
+    best, worst = data.strongest, data.weakest
+    c.text(x, c.y + 142, f"Best   {best.label} {best.wkg:.1f} W/kg · #{best.rank} of {best.of}",
+           21, max_width=INNER - 470 - 24)
+    c.text(x, c.y + 174, f"Worst  {worst.label} {worst.wkg:.1f} W/kg · #{worst.rank} of {worst.of}",
+           21, fill=MUTED, max_width=INNER - 470 - 24)
+    _radar_legend(c, x, c.y + 222, data)
+    c.text(x, c.y + h - 40, "Edge = best in the group · /style for more", 17, fill=MUTED,
+           max_width=INNER - 470 - 24)
+    c.y += h + GAP
 
 
 def _style_bars(c: Canvas, durations: Sequence[Duration]) -> None:
