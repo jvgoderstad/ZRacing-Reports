@@ -21,6 +21,7 @@ is testable without a web framework and portable off Vercel if that ever matters
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
@@ -79,6 +80,21 @@ def _message(reply: Reply) -> dict[str, Any]:
     if reply.ephemeral:
         data["flags"] = EPHEMERAL
     return {"type": CHANNEL_MESSAGE_WITH_SOURCE, "data": data}
+
+
+def public_key_status(public_key: str) -> tuple[str, str | None]:
+    """What the endpoint may safely say about its DISCORD_PUBLIC_KEY.
+
+    A real public key is 64 hex characters and is public by design, so it is
+    echoed for `zracing doctor` to compare. Anything else is never echoed: the
+    likeliest wrong value is the bot token pasted into the wrong field, and
+    reflecting that from a public URL would leak it.
+    """
+    if not public_key:
+        return "", None
+    if re.fullmatch(r"[0-9a-fA-F]{64}", public_key):
+        return public_key.lower(), None
+    return "", "DISCORD_PUBLIC_KEY is not a public key (expected 64 hex characters)"
 
 
 def misconfigured(payload: dict[str, Any], missing: list[str]) -> dict[str, Any]:

@@ -255,7 +255,7 @@ def _discord(config: Config, report: Report) -> None:
     if missing:
         report.add(
             FAIL,
-            f"Vercel is missing {', '.join(missing)}",
+            f"Vercel: {'; '.join(missing)}",
             "Vercel → project → Settings → Environment Variables, then redeploy",
         )
     if status.get("public_key") == app.get("verify_key") and not missing:

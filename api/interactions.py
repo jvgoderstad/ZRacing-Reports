@@ -9,8 +9,8 @@ signature and expecting a 401, so the verification below is what makes that
 succeed.
 
 A GET reports which settings this deployment is missing and which public key it
-holds — no secrets — so `zracing doctor` can check Vercel without Vercel
-credentials.
+holds, so `zracing doctor` can check Vercel without Vercel credentials. The key
+is only echoed when it has the shape of a public key — see `public_key_status`.
 """
 
 from __future__ import annotations
@@ -24,7 +24,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from zracing.bot.handlers import Commands  # noqa: E402
 from zracing.config import Config  # noqa: E402
-from zracing.interactions import Unauthorized, dispatch, misconfigured, verify  # noqa: E402
+from zracing.interactions import (  # noqa: E402
+    Unauthorized,
+    dispatch,
+    misconfigured,
+    public_key_status,
+    verify,
+)
 
 REQUIRED = ("discord_public_key", "supabase_url", "supabase_key")
 
@@ -74,11 +80,12 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 - Vercel requires this name
 
     def do_GET(self) -> None:  # noqa: N802
         config = Config.from_env()
+        public_key, problem = public_key_status(config.discord_public_key)
         self._send(
             200,
             {
                 "status": "ZRacing Reports interactions endpoint",
-                "public_key": config.discord_public_key,
-                "missing": config.missing(*REQUIRED),
+                "public_key": public_key,
+                "missing": config.missing(*REQUIRED) + ([problem] if problem else []),
             },
         )
