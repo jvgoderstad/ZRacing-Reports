@@ -11,21 +11,30 @@ from datetime import datetime
 
 from zracing.bot.cards import format_gap, group_order
 from zracing.models import Flag, HeadToHead, Member, RaceResult, Status, StoredResult
+from zracing.monthly import Monthly
+from zracing.ratings.category import THRESHOLDS, Estimate, estimate
+from zracing.ratings.form import ROLLING, Form, rolling
+from zracing.ratings.leaderboard import METRICS, Entry, top_percent
+from zracing.ratings.moments import milestones, rivalries
 from zracing.ratings.records import (
     CURVE,
     Records,
     best_curve,
+    best_wkg,
     counts,
     earlier,
     position,
     power_counts,
+    race_wkg,
 )
 from zracing.ratings.standings import Standing, beat_line
+from zracing.ratings.window import basis
 from zracing.render.canvas import (
     ACCENT,
     BAD,
     BLUE,
     GAP,
+    GOLD,
     GOOD,
     GRID,
     LABEL,
@@ -86,12 +95,6 @@ def _place_colour(result: RaceResult) -> str:
     return TEXT
 
 
-def _wkg(result: RaceResult) -> float | None:
-    if result.wkg:
-        return result.wkg
-    if result.avg_power and result.weight_kg:
-        return result.avg_power / result.weight_kg
-    return None
 
 
 def _when(value: datetime | None, fmt: str = "%-d %b %Y") -> str:
@@ -134,6 +137,10 @@ def _footer(c: Canvas, left: str, right: str = "") -> None:
     c.y += 26
 
 
+def _span(days: int) -> str:
+    return f"last {days} days" if days > 0 else "all stored races"
+
+
 def _curve_points(values: dict[str, float]) -> list[tuple[float, float]]:
     return [(secs, values[name]) for name, _, secs in CURVE if values.get(name)]
 
@@ -165,6 +172,13 @@ def race_card(stored: StoredResult, others: Sequence[StoredResult],
     if where:
         c.text(PAD, c.y, where, 24, fill=MUTED, max_width=INNER)
         c.y += 36
+    marks = milestones(stored, history)
+    if marks:
+        c.y += 8
+        x = PAD
+        for mark in marks:
+            x += c.pill(x, c.y, mark.upper(), GOLD, fg="#1b1a20", size=18) + 10
+        c.y += 42
     c.y += 18
 
     event_rows = [
@@ -175,7 +189,7 @@ def race_card(stored: StoredResult, others: Sequence[StoredResult],
         ("Time", _clock(result.finish_time_s), None),
         ("Start", _when(result.started_at, "%H:%M UTC"), None),
     ]
-    wkg = _wkg(result)
+    wkg = race_wkg(result)
     hr = (f"{result.avg_hr} / {result.max_hr} bpm" if result.avg_hr and result.max_hr
           else (f"{result.avg_hr} bpm" if result.avg_hr else "—"))
     perf_rows = [
@@ -206,6 +220,7 @@ def race_card(stored: StoredResult, others: Sequence[StoredResult],
     beat = beat_line(result, list(others))
     if beat:
         notes.append(beat)
+    notes.extend(rivalries(stored, list(others), history))
     flags = [FLAG_TEXT[f] for f in result.flags if f in FLAG_TEXT]
     if flags:
         notes.append("Flags: " + ", ".join(flags))
@@ -281,7 +296,7 @@ def group_card(results: Sequence[StoredResult]) -> bytes:
         detail = " · ".join(b for b in (f"Cat {result.category}" if result.category else "",
                                          _placing(result)) if b)
         c.text(PAD + 96, y + 42, detail, 22, fill=MUTED, max_width=330)
-        wkg = _wkg(result)
+        wkg = race_wkg(result)
         c.text(PAD + 600, y + 6, f"{wkg:.2f} W/kg" if wkg else "", 24, "semibold",
                fill=MUTED, anchor="ra")
         if result.status is Status.DQ:
@@ -301,15 +316,16 @@ def group_card(results: Sequence[StoredResult]) -> bytes:
 # -- profile --------------------------------------------------------------------
 
 
-def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 6) -> bytes:
+def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 6,
+                 days: int = 90) -> bytes:
     """Race history: headline numbers, two trends, the latest races as rows."""
     mine = sorted((s for s in results if s.result.zwift_id == member.zwift_id),
                   key=lambda s: s.result.started_at.timestamp() if s.result.started_at else 0)
     counted = [s.result for s in mine if s.result.status is not Status.DQ]
     places = [p for r in counted if (p := position(r))]
-    wkgs = [w for r in counted if (w := _wkg(r))]
+    wkgs = [w for r in counted if (w := race_wkg(r))]
     c = Canvas()
-    _header(c, member.display_name, f"Race history · {len(mine)} races stored",
+    _header(c, member.display_name, f"Race history · {len(mine)} races · {_span(days)}",
             "zRacing Reports · profile")
     _chips(c, [
         (str(len(counted)), "races"),
@@ -318,12 +334,15 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
         (f"P{min(places)}" if places else "—", "best finish"),
         (f"{sum(wkgs) / len(wkgs):.1f}" if wkgs else "—", "avg W/kg"),
     ])
+    guess = estimate(counted)
+    if guess:
+        _category_gauge(c, guess)
 
     last = [s.result for s in mine[-10:]]
     top = [(i, 100 * p / f) for i, r in enumerate(last, start=1)
            if r.status is not Status.DQ and (p := position(r))
            and (f := r.field_size_cat or r.field_size_overall)]
-    trend_w = [(i, w) for i, r in enumerate(last, start=1) if (w := _wkg(r))]
+    trend_w = [(i, w) for i, r in enumerate(last, start=1) if (w := race_wkg(r))]
     ticks = [(i, _when(r.started_at, "%-d/%-m")) for i, r in enumerate(last, start=1)]
     c.chart(PAD, c.y, HALF, 330, "Finish (top %)", [Series(top, ACCENT)], x_ticks=ticks[::2],
             invert_y=True, y_range=(0, 100), y_format=lambda v: f"{v:.0f}%", legend=False)
@@ -336,7 +355,7 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
     if not mine:
         c.text(PAD, c.y, "No races recorded yet.", 26, fill=MUTED)
         c.y += 40
-    _footer(c, "Races since linking, plus 90 days of history", "zRacing Reports")
+    _footer(c, basis(days), "zRacing Reports")
     return c.png()
 
 
@@ -350,7 +369,7 @@ def _race_row(c: Canvas, result: RaceResult) -> None:
     sub = " · ".join(b for b in (f"Cat {result.category}" if result.category else "",
                                  result.route or "") if b)
     c.text(PAD + 24, c.y + 80, sub, 20, fill=MUTED, max_width=560)
-    wkg = _wkg(result)
+    wkg = race_wkg(result)
     c.text(PAD + 720, c.y + 26, f"{wkg:.2f}" if wkg else "—", 30, "bold", anchor="ma")
     c.text(PAD + 720, c.y + 66, "W/kg", 19, fill=MUTED, anchor="ma")
     c.text(PAD + INNER - 24, c.y + 24, _placing(result).replace(" ", ""), 32, "bold",
@@ -363,12 +382,12 @@ def _race_row(c: Canvas, result: RaceResult) -> None:
 # -- records --------------------------------------------------------------------
 
 
-def records_card(record: Records, results: Sequence[StoredResult]) -> bytes:
+def records_card(record: Records, results: Sequence[StoredResult], days: int = 90) -> bytes:
     """Bests since linking: finish, and the power profile with where each came from."""
     member = record.member
     mine = [s.result for s in results if s.result.zwift_id == member.zwift_id]
     c = Canvas()
-    _header(c, member.display_name, "Personal records · from races the bot has stored",
+    _header(c, member.display_name, f"Personal records · {_span(days)}",
             "zRacing Reports · records")
     _chips(c, [
         (str(record.races), "races"),
@@ -413,7 +432,7 @@ def records_card(record: Records, results: Sequence[StoredResult]) -> bytes:
     if not record.races:
         c.text(PAD, c.y, "No races recorded yet.", 26, fill=MUTED)
         c.y += 40
-    _footer(c, "Power ZwiftPower flagged as an anomaly never counts", "zRacing Reports")
+    _footer(c, f"{basis(days)} · anomaly-flagged power never counts", "zRacing Reports")
     return c.png()
 
 
@@ -433,28 +452,18 @@ def _overall(result: RaceResult) -> int | None:
     return result.position_overall or result.position_cat
 
 
-def _best_wkg(results: Sequence[RaceResult], name: str) -> tuple[float, int] | None:
-    """Best W/kg for one curve duration, with the watts behind it."""
-    best = None
-    for r in results:
-        watts = getattr(r, name)
-        if watts and r.weight_kg and power_counts(r):
-            wkg = watts / r.weight_kg
-            if best is None or wkg > best[0]:
-                best = (wkg, watts)
-    return best
 
 
 def _wkg_curve(results: Sequence[RaceResult]) -> list[tuple[float, float]]:
     points = []
     for name, _, secs in CURVE:
-        best = _best_wkg(results, name)
+        best = best_wkg(results, name)
         if best:
             points.append((secs, best[0]))
     return points
 
 
-def h2h_card(record: HeadToHead, history: Sequence[StoredResult]) -> bytes:
+def h2h_card(record: HeadToHead, history: Sequence[StoredResult], days: int = 90) -> bytes:
     """Two riders: the scoreline, how they compare on everything stored, both
     power curves in W/kg, and every race they rode together."""
     a, b = record.member_a, record.member_b
@@ -488,8 +497,7 @@ def h2h_card(record: HeadToHead, history: Sequence[StoredResult]) -> bytes:
 
     if record.shared:
         _shared_races(c, record)
-    _footer(c, "Placings compare overall position · power from clean files only",
-            "zRacing Reports")
+    _footer(c, f"{basis(days)} · placings compare overall position", "zRacing Reports")
     return c.png()
 
 
@@ -532,8 +540,8 @@ def _comparison(ra: Sequence[RaceResult], rb: Sequence[RaceResult],
     def places(rs):
         return [p for r in rs if (p := position(r))]
 
-    def avg_wkg(rs):
-        values = [w for r in rs if (w := _wkg(r))]
+    def avgrace_wkg(rs):
+        values = [w for r in rs if (w := race_wkg(r))]
         return sum(values) / len(values) if values else None
 
     pa, pb = places(ra), places(rb)
@@ -542,10 +550,10 @@ def _comparison(ra: Sequence[RaceResult], rb: Sequence[RaceResult],
         (("Wins", sum(p == 1 for p in pa), sum(p == 1 for p in pb), "", "", True), "{:.0f}"),
         (("Podiums", sum(p <= 3 for p in pa), sum(p <= 3 for p in pb), "", "", True), "{:.0f}"),
         (("Best finish", min(pa, default=None), min(pb, default=None), "", "", False), "P{:.0f}"),
-        (("Avg race W/kg", avg_wkg(ra), avg_wkg(rb), "", "", True), "{:.2f}"),
+        (("Avg race W/kg", avgrace_wkg(ra), avgrace_wkg(rb), "", "", True), "{:.2f}"),
     ]
     for name, label in H2H_POWER:
-        best_a, best_b = _best_wkg(ra, name), _best_wkg(rb, name)
+        best_a, best_b = best_wkg(ra, name), best_wkg(rb, name)
         rows.append(((label, best_a and best_a[0], best_b and best_b[0],
                       f"{best_a[1]} W" if best_a else "", f"{best_b[1]} W" if best_b else "",
                       True), "{:.1f}"))
@@ -629,13 +637,14 @@ def _shared_races(c: Canvas, record: HeadToHead) -> None:
 # -- standings ------------------------------------------------------------------
 
 
-def standings_card(series_name: str, table: Sequence[Standing], races: int) -> bytes:
+def standings_card(series_name: str, table: Sequence[Standing], races: int,
+                   days: int = 90) -> bytes:
     """One series' table, ranked on ZwiftPower points."""
     c = Canvas()
     riders = len(table)
     _header(c, series_name,
             f"{races} race{'s' if races != 1 else ''} · {riders} rider{'s' if riders != 1 else ''}"
-            " · ranked on ZwiftPower points", "zRacing Reports · standings")
+            f" · ZwiftPower points · {_span(days)}", "zRacing Reports · standings")
     rated = any(s.velo_gained is not None for s in table)
     top = max((abs(s.velo_gained or 0) if rated else s.zp_points) for s in table) if table else 0
     row_h = 78
@@ -667,7 +676,228 @@ def standings_card(series_name: str, table: Sequence[Standing], races: int) -> b
         c.text(PAD + INNER / 2, c.y + 110, "No races in this series yet", 26, fill=MUTED,
                anchor="ma")
     c.y += h + GAP
-    _footer(c, "Ties go to the better best finish", "zRacing Reports")
+    _footer(c, f"{basis(days)} · ties go to the better best finish", "zRacing Reports")
+    return c.png()
+
+
+def series_overview_card(series: Sequence[tuple[str, Sequence[StoredResult], Sequence[Standing]]],
+                         limit: int = 12, days: int = 90) -> bytes:
+    """Every series the group has raced, latest first: a tile each with its top three."""
+    c = Canvas()
+    races = len({s.race_id for _, results, _ in series for s in results})
+    _header(c, "Series",
+            f"{len(series)} series · {races} race{'s' if races != 1 else ''} · {_span(days)}",
+            "zRacing Reports · standings")
+    if not series:
+        c.text(PAD, c.y, "No races recorded yet.", 26, fill=MUTED)
+        c.y += 40
+    tile_h = 236
+    for i, (name, results, table) in enumerate(series[:limit]):
+        x = PAD + (i % 2) * (HALF + GAP)
+        y = c.y + (i // 2) * (tile_h + GAP)
+        _series_tile(c, x, y, name, results, table)
+    rows = (min(len(series), limit) + 1) // 2
+    c.y += rows * (tile_h + GAP)
+    more = f"…and {len(series) - limit} more · " if len(series) > limit else ""
+    _footer(c, f"{basis(days)} · {more}/standings series:<name> for the table",
+            "zRacing Reports")
+    return c.png()
+
+
+def _series_tile(c: Canvas, x: float, y: float, name: str, results: Sequence[StoredResult],
+                 table: Sequence[Standing]) -> None:
+    c.panel(x, y, HALF, 236)
+    races = len({s.race_id for s in results})
+    latest = max((s.result.started_at for s in results if s.result.started_at), default=None)
+    # Shrink a long series name before truncating it: the end often says which season.
+    size = next((n for n in range(25, 18, -1) if c.width_of(name, n, "bold") <= HALF - 44), 19)
+    c.text(x + 22, y + 20 + (25 - size) // 2, name, size, "bold", max_width=HALF - 44)
+    meta = [f"{races} race{'s' if races != 1 else ''}",
+            f"{len(table)} rider{'s' if len(table) != 1 else ''}"]
+    if latest:
+        meta.append(f"last {_when(latest, '%-d %b')}")
+    c.text(x + 22, y + 56, " · ".join(meta), 20, fill=MUTED, max_width=HALF - 44)
+    c.draw.line((x + 22, y + 92, x + HALF - 22, y + 92), fill=GRID, width=1)
+    for j, standing in enumerate(table[:3], start=1):
+        ry = y + 108 + (j - 1) * 40
+        badge = podium_colour(j)
+        c.dot(x + 36, ry + 14, 13, badge or GRID)
+        c.text(x + 36, ry + 14, str(j), 17, "bold", fill="#1b1a20", anchor="mm")
+        c.text(x + 60, ry, standing.member.display_name, 23, "semibold" if j == 1 else "regular",
+               max_width=HALF - 60 - 110)
+        c.text(x + HALF - 22, ry, f"{standing.zp_points:.0f} pts", 22,
+               "bold" if j == 1 else "regular", fill=TEXT if j == 1 else MUTED, anchor="ra")
+
+
+# -- category gauge ---------------------------------------------------------------
+
+GAUGE_MIN, GAUGE_MAX = 1.5, 5.2
+GAUGE_COLOURS = {"D": "#4a6fa5", "C": "#3f9a6b", "B": "#c9a227", "A": "#d0603a",
+                 "A+": "#b03a5b"}
+
+
+def _category_gauge(c: Canvas, guess: Estimate) -> None:
+    """Estimated FTP on a W/kg scale cut at the category lines."""
+    h = 214
+    c.panel(PAD, c.y, INNER, h)
+    c.label(PAD + 24, c.y + 24, "Category estimate")
+    c.pill(PAD + INNER - 24, c.y + 16, f"CAT {guess.category}",
+           GAUGE_COLOURS[guess.category], anchor_right=True, size=20)
+    line = f"Est. FTP {guess.ftp_wkg:.2f} W/kg · {guess.ftp_watts} W"
+    if guess.next_category:
+        need = []
+        if guess.wkg_to_next:
+            need.append(f"{guess.wkg_to_next:.2f} W/kg")
+        if guess.watts_to_next:
+            need.append(f"{guess.watts_to_next} W")
+        line += f"  ·  {' and '.join(need) or 'right on the line'} to Cat {guess.next_category}"
+    else:
+        line += "  ·  top category"
+    c.text(PAD + 24, c.y + 62, line, 24, "semibold", max_width=INNER - 48)
+
+    left, right = PAD + 24, PAD + INNER - 24
+    bar_y = c.y + 134
+
+    def gx(wkg: float) -> float:
+        f = (min(max(wkg, GAUGE_MIN), GAUGE_MAX) - GAUGE_MIN) / (GAUGE_MAX - GAUGE_MIN)
+        return left + f * (right - left)
+
+    bands = [(cat, low) for cat, low, _ in reversed(THRESHOLDS)]
+    for i, (cat, low) in enumerate(bands):
+        high = bands[i + 1][1] if i + 1 < len(bands) else GAUGE_MAX
+        x0, x1 = gx(max(low, GAUGE_MIN)), gx(high)
+        c.draw.rectangle((x0, bar_y, x1, bar_y + 16), fill=GAUGE_COLOURS[cat])
+        c.text((x0 + x1) / 2, bar_y + 26, cat, 19, "bold", fill=MUTED, anchor="ma")
+        if low > GAUGE_MIN:
+            c.text(x0, bar_y - 22, f"{low:.1f}", 17, fill=MUTED, anchor="ma")
+    mx = gx(guess.ftp_wkg)
+    c.draw.polygon([(mx - 11, bar_y - 6), (mx + 11, bar_y - 6), (mx, bar_y + 10)], fill=TEXT)
+    c.draw.line((mx, bar_y, mx, bar_y + 16), fill=TEXT, width=3)
+    c.y += h + GAP
+
+
+# -- leaderboard ------------------------------------------------------------------
+
+
+def leaderboard_card(key: str, entries: Sequence[Entry], days: int = 90) -> bytes:
+    """Every member ranked on one metric."""
+    metric = METRICS[key]
+    c = Canvas()
+    _header(c, metric.label,
+            f"{len(entries)} rider{'s' if len(entries) != 1 else ''} · {_span(days)}",
+            "zRacing Reports · leaderboard")
+    row_h = 80
+    h = 40 + row_h * max(1, len(entries))
+    c.panel(PAD, c.y, INNER, h)
+    best = entries[0].value if entries else 0
+    for i, entry in enumerate(entries, start=1):
+        y = c.y + 26 + (i - 1) * row_h
+        if i > 1:
+            c.draw.line((PAD + 24, y - 12, PAD + INNER - 24, y - 12), fill=GRID, width=1)
+        badge = podium_colour(i)
+        if badge:
+            c.dot(PAD + 46, y + 22, 21, badge)
+        c.text(PAD + 46, y + 22, str(i), 24, "bold", fill="#1b1a20" if badge else MUTED,
+               anchor="mm")
+        c.text(PAD + 90, y + 2, entry.member.display_name, 28, "semibold", max_width=440)
+        if metric.higher_is_better:
+            fraction = entry.value / best if best else 0
+        else:
+            fraction = best / entry.value if entry.value else 1
+        c.bar(PAD + 90, y + 44, 440, 9, fraction, ACCENT if i == 1 else BLUE)
+        c.text(PAD + INNER - 24, y, metric.format.format(entry.value), 32, "bold",
+               fill=badge or TEXT, anchor="ra")
+        if entry.detail:
+            c.text(PAD + INNER - 24, y + 42, entry.detail, 19, fill=MUTED, anchor="ra")
+    if not entries:
+        c.text(PAD + INNER / 2, c.y + 50, "No races in the window yet", 26, fill=MUTED,
+               anchor="ma")
+    c.y += h + GAP
+    _footer(c, basis(days), "zRacing Reports")
+    return c.png()
+
+
+# -- form -------------------------------------------------------------------------
+
+
+def form_card(data: Form, days: int = 90) -> bytes:
+    """The last 30 days against the rest of the window, with rolling averages."""
+    c = Canvas()
+    _header(c, data.member.display_name, f"Form · last 30 days against the rest of {_span(days)}",
+            "zRacing Reports · form")
+    trend = {"up": ("ON THE WAY UP", GOOD), "down": ("DIPPING", BAD),
+             "steady": ("STEADY", GRID)}[data.trend]
+    c.pill(WIDTH - PAD, PAD - 6, trend[0], trend[1], fg="#1b1a20" if data.trend != "steady"
+           else TEXT, anchor_right=True)
+
+    def delta(change: float | None, fmt: str, better_up: bool,
+              steady: float) -> tuple[str, str]:
+        if change is None:
+            return "", MUTED
+        if abs(change) < steady:
+            return "about the same as before", MUTED
+        good = change > 0 if better_up else change < 0
+        return fmt.format(change), GOOD if good else BAD
+
+    chips = [
+        (str(data.recent_races), "races, 30 days", ("", MUTED)),
+        (f"{data.recent_wkg:.2f}" if data.recent_wkg else "—", "avg W/kg, 30 days",
+         delta(data.wkg_change, "{:+.2f} vs before", True, 0.005)),
+        (f"{data.recent_top:.0f}%" if data.recent_top else "—", "avg finish, top %",
+         delta(data.top_change, "{:+.0f} pts vs before", False, 0.5)),
+    ]
+    w = (INNER - GAP * 2) / 3
+    for i, (value, caption, (change, colour)) in enumerate(chips):
+        x = PAD + i * (w + GAP)
+        c.panel(x, c.y, w, 132)
+        c.text(x + w / 2, c.y + 18, value, 36, "bold", anchor="ma")
+        c.text(x + w / 2, c.y + 64, caption, 20, "semibold", fill=MUTED, anchor="ma")
+        if change:
+            c.text(x + w / 2, c.y + 94, change, 20, "bold", fill=colour, anchor="ma")
+    c.y += 132 + GAP
+
+    races = data.races[-20:]
+    ticks = [(i, _when(r.started_at, "%-d/%-m")) for i, r in enumerate(races, start=1)]
+    step = max(1, len(ticks) // 6)
+    wkg = [(i, w) for i, r in enumerate(races, start=1) if (w := race_wkg(r))]
+    top = [(i, t) for i, r in enumerate(races, start=1) if (t := top_percent(r))]
+    for title, points, colour, extra in (
+        ("Race W/kg", wkg, BLUE, {"y_format": lambda v: f"{v:.2f}"}),
+        ("Finish (top %)", top, ACCENT, {"invert_y": True, "y_range": (0, 100),
+                                         "y_format": lambda v: f"{v:.0f}%"}),
+    ):
+        avg = rolling([v for _, v in points])
+        series = [Series(points, MUTED, "Race", dots=True, line=False, width=3),
+                  Series([(x, a) for (x, _), a in zip(points, avg, strict=True)], colour,
+                         f"Average of last {ROLLING}", dots=False)]
+        c.chart(PAD, c.y, INNER, 340, title, series, x_ticks=ticks[::step], **extra)
+        c.y += 340 + GAP
+    _footer(c, basis(days), "zRacing Reports")
+    return c.png()
+
+
+# -- monthly awards ---------------------------------------------------------------
+
+
+def monthly_card(data: Monthly) -> bytes:
+    """The month's awards, one tile each."""
+    c = Canvas()
+    _header(c, f"{data.start:%B} awards", f"{data.start:%B %Y} · from stored results",
+            "zRacing Reports · monthly awards")
+    _chips(c, [(str(data.races), "races"), (str(data.riders), "riders"),
+               (str(data.group_races), "raced together")])
+    tile_h = 168
+    for i, award in enumerate(data.awards):
+        x = PAD + (i % 2) * (HALF + GAP)
+        y = c.y + (i // 2) * (tile_h + GAP)
+        # An odd one out at the end takes the whole row: often the rivalry, two names.
+        w = INNER if i == len(data.awards) - 1 and i % 2 == 0 else HALF
+        c.panel(x, y, w, tile_h)
+        c.label(x + 22, y + 22, award.title, fill=GOLD)
+        c.text(x + 22, y + 62, award.winner, 30, "bold", max_width=w - 44)
+        c.text(x + 22, y + 110, award.detail, 21, fill=MUTED, max_width=w - 44)
+    c.y += ((len(data.awards) + 1) // 2) * (tile_h + GAP)
+    _footer(c, "Built from stored results", "zRacing Reports")
     return c.png()
 
 

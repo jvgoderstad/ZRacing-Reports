@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from zracing.bot.cards import event_url, format_gap, group_lines, group_order
 from zracing.models import HeadToHead, Status, StoredResult
+from zracing.ratings.form import Form
+from zracing.ratings.leaderboard import METRICS, Entry
 from zracing.ratings.records import POWER_METRICS, Records
 from zracing.ratings.standings import ProfileSummary, Standing
 
@@ -152,4 +154,30 @@ def help_text(commands: list[dict], poll_interval_minutes: int) -> str:
         )
         name = f"/{command['name']} {usage}".rstrip()
         lines.append(f"`{name}` — {command['description']}")
+    return "\n".join(lines)
+
+
+def leaderboard_text(key: str, entries: list[Entry]) -> str:
+    metric = METRICS[key]
+    if not entries:
+        return f"No one has a {metric.label.lower()} in the window yet."
+    lines = [f"**{metric.label}**"]
+    for i, entry in enumerate(entries, start=1):
+        value = metric.format.format(entry.value)
+        lines.append(f"{i}. {entry.member.display_name} — {value}"
+                     + (f" ({entry.detail})" if entry.detail else ""))
+    return "\n".join(lines)
+
+
+def form_text(data: Form) -> str:
+    name = data.member.display_name
+    if not data.races:
+        return f"No races for **{name}** in the window yet."
+    arrow = {"up": "↗ on the way up", "down": "↘ dipping", "steady": "→ steady"}[data.trend]
+    lines = [f"**{name}** — {arrow}", f"{data.recent_races} races in the last 30 days"]
+    if data.recent_wkg is not None:
+        change = f" ({data.wkg_change:+.2f})" if data.wkg_change is not None else ""
+        lines.append(f"Average {data.recent_wkg:.2f} W/kg{change}")
+    if data.recent_top is not None:
+        lines.append(f"Average finish top {data.recent_top:.0f}%")
     return "\n".join(lines)

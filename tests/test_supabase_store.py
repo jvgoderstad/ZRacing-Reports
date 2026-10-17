@@ -59,3 +59,26 @@ def test_state_round_trips_through_poller_state():
 
 def test_missing_state_reads_as_empty():
     assert SupabaseStore(FakeClient(responses=[[]])).get_state("watchdog") == {}
+
+
+def test_all_results_reads_every_page(monkeypatch):
+    """Supabase caps a request at 1,000 rows; a full history is more than that."""
+    client = FakeClient(responses=[[{"id": 3}, {"id": 2}], [{"id": 1}]])
+    store = SupabaseStore(client)
+    store.PAGE = 2
+    monkeypatch.setattr(store, "_stored", lambda row: row["id"])
+
+    assert store.all_results() == [3, 2, 1]
+    ranges = [next(c for c in q if c[0] == "range") for q in client.queries]
+    assert ranges == [("range", 0, 1), ("range", 2, 3)]
+
+
+def test_results_since_filters_on_the_race_start_in_the_database():
+    from datetime import UTC, datetime
+
+    client = FakeClient(responses=[[]])
+    store = SupabaseStore(client)
+    assert store.results_since(datetime(2026, 7, 1, tzinfo=UTC)) == []
+    query = client.queries[0]
+    assert next(c for c in query if c[0] == "select")[1].startswith("*, races!inner(*)")
+    assert ("gte", "races.started_at", "2026-07-01T00:00:00+00:00") in query

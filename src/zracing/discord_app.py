@@ -66,6 +66,42 @@ COMMANDS: list[dict[str, Any]] = [
         ],
     },
     {
+        "name": "leaderboard",
+        "description": "Rank every member on one number, last 90 days",
+        "options": [
+            {
+                "name": "metric",
+                "description": "What to rank on — defaults to best 20m W/kg",
+                "type": STRING,
+                "required": False,
+                "choices": [
+                    {"name": "Best 20m W/kg", "value": "20m"},
+                    {"name": "Best 5m W/kg", "value": "5m"},
+                    {"name": "Best 1m W/kg", "value": "1m"},
+                    {"name": "Best 15s W/kg (sprint)", "value": "15s"},
+                    {"name": "Average race W/kg", "value": "wkg"},
+                    {"name": "Average finish (top %)", "value": "finish"},
+                    {"name": "Races", "value": "races"},
+                    {"name": "Wins", "value": "wins"},
+                    {"name": "Podiums", "value": "podiums"},
+                    {"name": "ZwiftPower points", "value": "points"},
+                ],
+            }
+        ],
+    },
+    {
+        "name": "form",
+        "description": "Current form: last 30 days against the rest of the 90",
+        "options": [
+            {
+                "name": "member",
+                "description": "Whose form to show — defaults to you",
+                "type": USER,
+                "required": False,
+            }
+        ],
+    },
+    {
         "name": "h2h",
         "description": "Head-to-head record against another member",
         "options": [

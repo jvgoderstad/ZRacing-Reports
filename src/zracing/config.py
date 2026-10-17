@@ -77,6 +77,9 @@ class Config:
     history_days: int = 90
     """How far back a newly linked member's races are imported — stored for
     profiles, records, series tables and PBs, but never carded. 0 turns it off."""
+    stats_window_days: int = 90
+    """Profile, records, head-to-head and series tables count only races this
+    recent, and say so on the card. 0 counts everything stored."""
 
     # --- revision ------------------------------------------------------------
     recheck_offsets_hours: tuple[float, ...] = (2.0, 8.0, 24.0)
@@ -88,6 +91,8 @@ class Config:
     it off."""
     digest_hour: int = 7
     """UTC hour from which the poll cycle posts it — the first cycle after."""
+    monthly_awards: bool = True
+    """Post last month's awards on the 1st, from DIGEST_HOUR."""
 
     @classmethod
     def from_env(cls) -> Config:

@@ -76,6 +76,8 @@ create table if not exists results (
 );
 
 -- The poller's hot query: everything still being re-checked.
+-- The history cards ask for the last 90 days of races.
+create index if not exists races_started_idx on races (started_at);
 create index if not exists results_open_idx on results (is_final, last_checked_at)
   where is_final = false;
 create index if not exists results_requested_idx on results (recheck_requested)

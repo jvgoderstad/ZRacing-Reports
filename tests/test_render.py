@@ -83,6 +83,15 @@ def test_h2h_card_with_and_without_shared_races(members):
     assert size(images.h2h_card(alone, []))[0] == 1000
 
 
+def test_series_overview_card(members, race):
+    _, others = race
+    tiles = [(f"Series {i} with a rather long name that will not fit", others,
+              standings(members, others)) for i in range(14)]
+    width, height = size(images.series_overview_card(tiles))
+    assert width == 1000 and height > 1500  # twelve tiles in six rows, the rest summarised
+    assert size(images.series_overview_card([]))[0] == 1000
+
+
 def test_a_long_name_is_truncated_not_overflowing(members):
     long = replace(members[0], display_name="A" * 120)
     stored = make_stored(long, event_title="B" * 300)
@@ -94,11 +103,12 @@ def test_service_renders_from_the_store(members, race):
     store = MemoryStore(members=members)
     for stored in others:
         store.save_result(stored)
-    assert size(render("result", {"race": "4488123", "rider": "1001"}, store))[0] == 1000
-    assert size(render("group", {"race": "4488123"}, store))[0] == 1000
-    assert size(render("profile", {"rider": "1001"}, store))[0] == 1000
-    assert size(render("standings", {"series": "ZHR Morning Race"}, store))[0] == 1000
-    assert size(render("h2h", {"a": "1001", "b": "1002"}, store))[0] == 1000
+    assert size(render("result", {"race": "4488123", "rider": "1001"}, store, 0))[0] == 1000
+    assert size(render("group", {"race": "4488123"}, store, 0))[0] == 1000
+    assert size(render("profile", {"rider": "1001"}, store, 0))[0] == 1000
+    assert size(render("standings", {"series": "ZHR Morning Race"}, store, 0))[0] == 1000
+    assert size(render("h2h", {"a": "1001", "b": "1002"}, store, 0))[0] == 1000
+    assert size(render("series", {}, store, 0))[0] == 1000
     assert size(render("ping", {}, None))[0] == 200
     with pytest.raises(NotFound):
         render("result", {"race": "999", "rider": "1001"}, store)
@@ -114,3 +124,35 @@ def test_image_urls_carry_a_version(config):
     url = image_url(public, "result", version("a"), race=1, rider=2)
     assert url == f"https://z.example/api/image?kind=result&race=1&rider=2&v={version('a')}"
     assert version("a") != version("b")
+
+
+def test_new_cards_render(members, race):
+    from datetime import UTC, datetime
+
+    from zracing.monthly import monthly_data
+    from zracing.ratings.form import form
+    from zracing.ratings.leaderboard import METRICS, leaderboard
+
+    _, others = race
+    for key in METRICS:
+        assert size(images.leaderboard_card(key, leaderboard(members, others, key)))[0] == 1000
+    assert size(images.leaderboard_card("20m", []))[0] == 1000
+    now = datetime(2026, 9, 1, tzinfo=UTC)
+    assert size(images.form_card(form(members[0], others, now)))[0] == 1000
+    assert size(images.form_card(form(members[0], [], now)))[0] == 1000
+    data = monthly_data(members, others, datetime(2026, 8, 1, tzinfo=UTC))
+    assert size(images.monthly_card(data))[0] == 1000
+
+
+def test_service_renders_the_new_kinds(members, race):
+    _, others = race
+    store = MemoryStore(members=members)
+    for stored in others:
+        store.save_result(stored)
+    assert size(render("leaderboard", {"metric": "wkg"}, store, 0))[0] == 1000
+    assert size(render("form", {"rider": "1001"}, store, 0))[0] == 1000
+    assert size(render("monthly", {"month": "2026-08-01"}, store, 0))[0] == 1000
+    with pytest.raises(NotFound):
+        render("monthly", {"month": "2020-01-01"}, store, 0)
+    with pytest.raises(ValueError):
+        render("leaderboard", {"metric": "nope"}, store, 0)

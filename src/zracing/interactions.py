@@ -189,6 +189,15 @@ def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
                 return _message(show(int(target), _resolved_name(payload, int(target))))
             return _message(show(user_id, display_name))
 
+        if name == "form":
+            target = _option(data, "member")
+            if target:
+                return _message(commands.form(int(target), _resolved_name(payload, int(target))))
+            return _message(commands.form(user_id, display_name))
+
+        if name == "leaderboard":
+            return _message(commands.leaderboard(_option(data, "metric")))
+
         if name == "h2h":
             return _message(commands.h2h(user_id, int(_option(data, "member"))))
 

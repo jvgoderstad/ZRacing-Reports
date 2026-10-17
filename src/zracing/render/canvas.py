@@ -70,6 +70,7 @@ class Series:
     dashed: bool = False
     dots: bool = True
     width: int = 4
+    line: bool = True
 
 
 @dataclass
@@ -215,7 +216,7 @@ class Canvas:
 
         for s in series:
             pts = [(px(a), py(b)) for a, b in s.points]
-            if len(pts) > 1:
+            if len(pts) > 1 and s.line:
                 if s.dashed:
                     for (ax, ay), (bx, by) in zip(pts, pts[1:], strict=False):
                         _dashed(self.draw, ax, ay, bx, by, s.colour, s.width)

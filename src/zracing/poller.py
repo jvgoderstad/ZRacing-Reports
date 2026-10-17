@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -25,7 +26,9 @@ from zracing.bot.cards import Card, render_card, render_group_card
 from zracing.config import Config, utcnow
 from zracing.digest import build_digest, week_end
 from zracing.models import Member, RaceDetection, RaceResult, Status, StoredResult
+from zracing.monthly import monthly_data, monthly_text, previous_month
 from zracing.providers.base import ResultsProvider
+from zracing.ratings.moments import milestones, rivalries
 from zracing.ratings.records import new_pbs
 from zracing.render.service import image_url, version
 from zracing.revision import apply_revision, is_due
@@ -35,6 +38,7 @@ log = logging.getLogger(__name__)
 
 WATCHDOG_KEY = "watchdog"
 DIGEST_KEY = "digest"
+MONTHLY_KEY = "monthly"
 
 
 def history_key(zwift_id: int) -> str:
@@ -103,6 +107,7 @@ class Poller:
         await self._group_cards(report)
         await self._watchdog(report, members)
         await self._digest(members)
+        await self._monthly(members)
         log.info(
             "cycle: %d detections, %d posted, %d rechecked, %d edited, %d final, "
             "%d group, %d imported, %d errors",
@@ -273,6 +278,51 @@ class Poller:
 
     # -- refresh --------------------------------------------------------------
 
+    async def import_history(self, days: int = 0, budget_s: float | None = None) -> int:
+        """Store every past race each member has on ZwiftPower, without cards.
+
+        `days` limits how far back (0 is everything). Races inside the card
+        window are left to the poll cycle, which cards them. One ZwiftPower
+        request per race, at the provider's polite pace, so a long history
+        takes a while: `budget_s` stops cleanly before the job's time limit,
+        and a re-run skips everything already stored.
+        """
+        started = time.monotonic()
+        now = utcnow()
+        members = await asyncio.to_thread(self.store.list_members)
+        detections = await asyncio.to_thread(self.provider.poll_members, members)
+        by_zwift_id = {member.zwift_id: member for member in members}
+        card_cutoff = now - timedelta(hours=self.config.backfill_window_hours)
+        since = now - timedelta(days=days) if days > 0 else None
+        report = CycleReport()
+        failures = {m.zwift_id: 0 for m in members}
+        seen = {d.zwift_id for d in detections}
+        done = True
+        for detection in sorted(detections, key=lambda d: d.started_at or now, reverse=True):
+            member = by_zwift_id.get(detection.zwift_id)
+            started_at = detection.started_at
+            if member is None or started_at is None or started_at >= card_cutoff:
+                continue
+            if since is not None and started_at < since:
+                continue
+            if budget_s is not None and time.monotonic() - started > budget_s:
+                log.warning("import stopped at its time budget; run it again to continue")
+                done = False
+                break
+            if not await self._import(member, detection, report):
+                failures[member.zwift_id] += 1
+        if done:
+            # Only a member whose profile came back and whose every race landed.
+            for zwift_id, failed in failures.items():
+                if zwift_id in seen and not failed:
+                    await asyncio.to_thread(
+                        self.store.set_state, history_key(zwift_id),
+                        {"imported": now.isoformat(), "days": days or "all"},
+                    )
+        log.info("imported %d past results (%d errors)%s", report.imported, report.errors,
+                 "" if done else " — not finished")
+        return report.imported
+
     async def refresh(self, days: int) -> int:
         """Re-fetch stored results from the last `days` that predate the power
         curve, HR and weight fields, and fill them in.
@@ -311,7 +361,10 @@ class Poller:
     async def _render(self, stored: StoredResult) -> Card:
         others = await asyncio.to_thread(self.store.results_for_race, stored.race_id)
         history = await asyncio.to_thread(self.store.all_results)
-        card = render_card(stored, others=others, pbs=new_pbs(stored, history))
+        card = render_card(
+            stored, others=others, pbs=new_pbs(stored, history),
+            milestones=milestones(stored, history), rivalries=rivalries(stored, others, history),
+        )
         card.image_url = image_url(
             self.config, "result", version(card.as_text(), card.summary),
             race=stored.race_id, rider=stored.result.zwift_id,
@@ -377,6 +430,37 @@ class Poller:
             # Not a ZwiftPower failure, so not the watchdog's business; the next
             # cycle simply tries again.
             log.exception("weekly digest failed")
+
+    # -- monthly awards -------------------------------------------------------
+
+    async def _monthly(self, members: list[Member]) -> None:
+        """Post last month's awards, once, on the first cycle of the 1st that is due."""
+        now = utcnow()
+        if not self.config.monthly_awards or now.day != 1 or now.hour < self.config.digest_hour:
+            return
+        start = previous_month(now)
+        month = f"{start:%Y-%m}"
+        try:
+            state = await asyncio.to_thread(self.store.get_state, MONTHLY_KEY)
+            if state.get("month") == month:
+                return
+            history = await asyncio.to_thread(self.store.all_results)
+            data = monthly_data(members, history, start)
+            if data is not None:
+                card = Card(
+                    title=f"🏆 {start:%B} awards",
+                    subtitle=f"{start:%B %Y}",
+                    lines=monthly_text(data),
+                    footer="ZRacing Reports · monthly",
+                    colour=0xF2C14E,
+                    summary=f"{data.races} races · {len(data.awards)} awards",
+                )
+                card.image_url = image_url(self.config, "monthly", version(card.as_text()),
+                                           month=start.date().isoformat())
+                await self.publisher.post_card(card)
+            await asyncio.to_thread(self.store.set_state, MONTHLY_KEY, {"month": month})
+        except Exception:
+            log.exception("monthly awards failed")
 
     # -- watchdog -------------------------------------------------------------
 

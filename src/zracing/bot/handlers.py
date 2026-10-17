@@ -13,8 +13,11 @@ from zracing.bot import views
 from zracing.bot.cards import event_url
 from zracing.config import Config, utcnow
 from zracing.models import Member
+from zracing.ratings.form import form
+from zracing.ratings.leaderboard import METRICS, leaderboard
 from zracing.ratings.records import position, records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
+from zracing.ratings.window import windowed
 from zracing.render.service import image_url, version
 from zracing.series import by_series
 from zracing.series import find as find_series
@@ -73,13 +76,17 @@ class Commands:
             ephemeral=True,
         )
 
+    def _recent(self):
+        """The results the history replies count: the stats window."""
+        return windowed(self.store, self.config.stats_window_days)
+
     # -- /profile and /records ------------------------------------------------
 
     def profile(self, discord_id: int, display_name: str) -> Reply:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
-        history = self.store.all_results()
+        history = self._recent()
         text = views.profile_text(profile_summary(member, history))
         url = image_url(self.config, "profile", version(text), rider=member.zwift_id)
         return _image_reply(text, url, f"{member.display_name} — race history")
@@ -88,7 +95,7 @@ class Commands:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
-        text = views.records_text(records(member, self.store.all_results()))
+        text = views.records_text(records(member, self._recent()))
         url = image_url(self.config, "records", version(text), rider=member.zwift_id)
         return _image_reply(text, url, f"{member.display_name} — records")
 
@@ -101,7 +108,7 @@ class Commands:
             return Reply("Both riders need to be linked first — `/link`.", ephemeral=True)
         if mine.zwift_id == theirs.zwift_id:
             return Reply("You are, reliably, exactly as fast as yourself.", ephemeral=True)
-        history = self.store.all_results()
+        history = self._recent()
         record = head_to_head(mine, theirs, history)
         text = views.h2h_text(record)
         # The image also compares both riders' whole history, so any new or
@@ -117,10 +124,17 @@ class Commands:
     def standings(self, series: str | None = None) -> Reply:
         """One series' table, or with no series named, every series and its leader."""
         members = self.store.list_members()
-        groups = by_series(self.store.all_results())
+        groups = by_series(self._recent())
         if not series:
             overview = [(name, standings(members, results)) for name, results in groups.items()]
-            return Reply(views.series_overview(overview))
+            text = views.series_overview(overview)
+            if not overview:
+                return Reply(text)
+            shown = [(name, len({s.race_id for s in groups[name]}),
+                      [(s.member.zwift_id, s.zp_points) for s in table[:3]])
+                     for name, table in overview]
+            url = image_url(self.config, "series", version(text, shown))
+            return _image_reply(text, url, "Series standings")
         matches = find_series(series, groups)
         if not matches:
             return Reply(f"No series matching “{series}”. Try `/standings` on its own.", True)
@@ -132,6 +146,29 @@ class Commands:
         url = image_url(self.config, "standings", version(text), series=name)
         return _image_reply(text, url, name)
 
+    # -- /leaderboard and /form -----------------------------------------------
+
+    def leaderboard(self, metric: str | None = None) -> Reply:
+        key = metric if metric in METRICS else "20m"
+        entries = leaderboard(self.store.list_members(), self._recent(), key)
+        text = views.leaderboard_text(key, entries)
+        shown = [(e.member.zwift_id, round(e.value, 3), e.detail) for e in entries]
+        url = image_url(self.config, "leaderboard", version(text, shown), metric=key)
+        return _image_reply(text, url, f"Leaderboard — {METRICS[key].label}")
+
+    def form(self, discord_id: int, display_name: str) -> Reply:
+        member = self.store.get_member_by_discord_id(discord_id)
+        if member is None:
+            return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
+        now = utcnow()
+        data = form(member, self._recent(), now)
+        text = views.form_text(data)
+        # The 30-day split moves with the date, so the day is part of the version.
+        seen = [(r.race_id, r.wkg, r.position_cat) for r in data.races]
+        url = image_url(self.config, "form", version(text, seen, now.date()),
+                        rider=member.zwift_id)
+        return _image_reply(text, url, f"{member.display_name} — form")
+
     # -- /race ----------------------------------------------------------------
 
     def race(self, query: str) -> Reply:
@@ -141,7 +178,7 @@ class Commands:
         if not results:
             wanted = query.casefold()
             named = [
-                s for s in self.store.all_results()  # newest first
+                s for s in self._recent()  # newest first
                 if wanted and wanted in (s.result.event_title or "").casefold()
             ]
             if named:
@@ -167,7 +204,7 @@ class Commands:
 
     def series_choices(self, query: str) -> list[tuple[str, str]]:
         """(label, value) pairs for the series option, latest series first."""
-        names = list(by_series(self.store.all_results()))
+        names = list(by_series(self._recent()))
         if query:
             names = find_series(query, names)
         return [(name[:100], name[:100]) for name in names[:MAX_CHOICES]]
@@ -175,7 +212,7 @@ class Commands:
     def race_choices(self, query: str, discord_id: int | None = None) -> list[tuple[str, str]]:
         """(label, race id) pairs, newest first; only the invoker's races when
         `discord_id` is given, which is what `/recheck` wants."""
-        results = self.store.all_results()
+        results = self._recent()
         if discord_id is not None:
             member = self.store.get_member_by_discord_id(discord_id)
             results = [s for s in results if member and s.result.zwift_id == member.zwift_id]

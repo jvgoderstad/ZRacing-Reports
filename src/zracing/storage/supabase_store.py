@@ -188,15 +188,34 @@ class SupabaseStore:
         ) or []
         return [self._stored(row) for row in rows]
 
-    def all_results(self, limit: int = 2000) -> list[StoredResult]:
-        rows = (
-            self._db.table("results")
-            .select("*, races(*), members(*)")
-            .order("id", desc=True)
-            .limit(limit)
-            .execute()
-            .data
-        ) or []
+    PAGE = 1000
+    """Supabase returns at most this many rows per request, whatever is asked."""
+
+    def all_results(self) -> list[StoredResult]:
+        return self._paged(lambda: self._db.table("results").select("*, races(*), members(*)"))
+
+    def results_since(self, since: datetime) -> list[StoredResult]:
+        # `!inner` so the date filter drops results, not just their embedded race.
+        return self._paged(
+            lambda: self._db.table("results")
+            .select("*, races!inner(*), members(*)")
+            .gte("races.started_at", since.isoformat())
+        )
+
+    def _paged(self, query) -> list[StoredResult]:
+        """Every matching row, a page at a time: a full history import is
+        thousands of rows, and one request silently stops at the first thousand."""
+        rows: list[dict] = []
+        while True:
+            page = (
+                query().order("id", desc=True)
+                .range(len(rows), len(rows) + self.PAGE - 1)
+                .execute()
+                .data
+            ) or []
+            rows.extend(page)
+            if len(page) < self.PAGE:
+                break
         return [self._stored(row) for row in rows]
 
     def open_results(self) -> list[StoredResult]:

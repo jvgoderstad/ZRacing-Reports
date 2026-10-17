@@ -156,7 +156,9 @@ see what the bot would post.
 | Command | Does |
 |---|---|
 | `/link <zwift-id> [@member]` | Map a Discord user to a Zwift rider — yourself, or with `member`, someone else (needs Manage Server) |
-| `/profile [@member]` | All-time record and last 5 races |
+| `/profile [@member]` | Record, trends, recent races and a category estimate (95% of best 20m against ZwiftPower's W/kg and watts lines) |
+| `/form [@member]` | The last 30 days against the rest of the window: W/kg and finishes with rolling averages, and a trend |
+| `/leaderboard [metric]` | Every member ranked on one number: best 20m/5m/1m/15s W/kg, average W/kg or finish, races, wins, podiums, points |
 | `/records [@member]` | Personal bests: best finish, 20m/5m/1m power, race W/kg |
 | `/h2h @member` | Head-to-head: scoreline, side-by-side stats, both power curves in W/kg, gap trend and every race you rode together |
 | `/standings [series]` | One series' table, or every series and its leader — start typing to pick |
@@ -170,13 +172,18 @@ footer shows its race id, and its title links to the race on ZwiftPower.
 ## What gets posted
 
 Cards, group cards, the weekly recap and the `/profile`, `/records`, `/h2h`,
-`/standings <series>` and `/race` replies are **images**: a dark card with the
+`/standings` and `/race` replies are **images**: a dark card with the
 event, performance and power panels, a power curve against the rider's best
 before, and finish and W/kg trends on the profile. Discord fetches each image
 from `api/image.py` on Vercel, which draws it from Supabase on request — nothing
 is uploaded or stored. Each image URL carries a hash of what it shows, so a
 revised result gets a fresh image and an unchanged one comes from Discord's
 cache. With `PUBLIC_URL` empty the bot falls back to text cards.
+
+`/profile`, `/records`, `/h2h` and `/standings` count only the **last 90 days**
+of races (`STATS_WINDOW_DAYS`, 0 for everything stored), and each card says so.
+Older results stay stored; they just stop counting. Race cards still compare a
+result against everything stored when marking PBs.
 
 - **A card per finish**, as soon as ZwiftPower has the result — see below.
 - **A group card** when two or more members rode the same race: everyone in
@@ -188,6 +195,13 @@ cache. With `PUBLIC_URL` empty the bot falls back to text cards.
 - **A weekly recap** every Monday (`DIGEST_WEEKDAY`, 0–6, or -1 to turn it off)
   from 07:00 UTC (`DIGEST_HOUR`): races per rider, wins, podiums, PBs, races
   ridden together. Built from stored results; it costs ZwiftPower nothing.
+- **Milestones** on a card: 10th, 25th, 50th… race tracked, first recorded win
+  or podium, and moving up a category.
+- **Rivalry lines** on a card: "First time ahead of Sondre in 4 races", "3 in a
+  row ahead of Erik" — from earlier races the two of you rode together.
+- **Monthly awards** on the 1st (`MONTHLY_AWARDS`, on by default) from
+  `DIGEST_HOUR`: most races, best finish, biggest W/kg gain on the 60 days
+  before, biggest PB in percent, and the rivalry of the month.
 
 ## Result revision
 
@@ -234,6 +248,12 @@ merges wrongly is a one-line fix.
   with from day one. One ZwiftPower request per race, once; that first poll
   takes longer than a minute and bills accordingly. Set `HISTORY_DAYS=0` to
   skip it.
+- **Every past race** can be stored with the **import history** workflow
+  (Actions → import history → Run workflow; `days` 0 is everything on
+  ZwiftPower). No cards are posted. It is one ZwiftPower request per race, so a
+  long history takes a while; it stops cleanly before its 3-hour limit and a
+  second run continues where it left off. The full history feeds PBs,
+  milestones and rivalries; the history cards still count the last 90 days.
 - Results stored before a new field existed (the full power curve, heart rate
   and weight came with the image cards) can be filled in by running the **poll**
   workflow by hand with `refresh_days` set, e.g. 90. It re-reads those races

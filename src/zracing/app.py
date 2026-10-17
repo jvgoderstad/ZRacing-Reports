@@ -10,6 +10,7 @@
                                        interactions endpoint URL)
     zracing poll                       run one poll cycle, then exit
     zracing refresh [--days 90]        re-fetch stored races to fill in newer fields
+    zracing import-history [--days 0]  store every past race on ZwiftPower, no cards
     zracing dry-run ZWIFT_ID...        poll these riders and print the cards;
                                        needs ZwiftPower credentials and nothing else
 
@@ -103,6 +104,27 @@ async def poll(config: Config) -> int:
     return 0
 
 
+async def import_history(config: Config, days: int, budget_minutes: float) -> int:
+    """Store members' past races (all of them with days=0). No cards are posted."""
+    from zracing import keyring_env
+    from zracing.bot.webhook import WebhookPublisher
+    from zracing.poller import Poller
+    from zracing.providers.zwiftpower import ZwiftPowerProvider
+    from zracing.storage.supabase_store import SupabaseStore
+
+    _require(
+        config, "results_webhook_url", "supabase_url", "supabase_key",
+        "zwiftpower_username", "zwiftpower_password",
+    )
+    keyring_env.install()
+    store = SupabaseStore.connect(config.supabase_url, config.supabase_key)
+    publisher = WebhookPublisher(config.results_webhook_url, config.alerts_webhook_url)
+    poller = Poller(ZwiftPowerProvider(config), store, publisher, config)
+    count = await poller.import_history(days, budget_minutes * 60 if budget_minutes else None)
+    print(f"imported {count} past results")
+    return 0
+
+
 async def refresh(config: Config, days: int) -> int:
     """Backfill new result fields on races already stored. No cards change."""
     from zracing import keyring_env
@@ -184,6 +206,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("refresh", help="re-fetch stored races to fill in newer data fields")
     p.add_argument("--days", type=int, default=90)
 
+    p = sub.add_parser("import-history", help="store every past race, without cards")
+    p.add_argument("--days", type=int, default=0, help="how far back; 0 is everything")
+    p.add_argument("--budget-minutes", type=float, default=0,
+                   help="stop cleanly after this long; re-run to continue")
+
     p = sub.add_parser("dry-run", help="poll riders once and print the cards")
     p.add_argument("zwift_ids", nargs="+", type=int, metavar="ZWIFT_ID")
 
@@ -206,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(poll(config))
     if args.command == "refresh":
         return asyncio.run(refresh(config, args.days))
+    if args.command == "import-history":
+        return asyncio.run(import_history(config, args.days, args.budget_minutes))
     return asyncio.run(dry_run(config, args.zwift_ids))
 
 
