@@ -28,11 +28,12 @@ Elo — phase 2 brings vELO, which does rating properly against the whole field.
 No hardware, nothing to keep switched on — four free services:
 
 ```
-GitHub Actions    zracing poll, every 30 minutes: detect, card, re-check, patch
+GitHub Actions    zracing poll: detect, card, re-check, patch
+Supabase          pg_cron starts that poll every 30 minutes (db/timer.sql)
 Discord webhook   how cards get posted and later patched in place
 Vercel            api/interactions.py: the slash commands
                   api/image.py: the card images, drawn on request
-Supabase          all state
+Supabase          all state, and the poll timer
 ```
 
 ## Setup
@@ -113,8 +114,9 @@ changing a command's definition in `src/zracing/discord_app.py`.
 ### 6. Link everyone
 
 Each member runs `/link <zwift-id>` in Discord, or someone with Manage Server
-links them with `/link <zwift-id> member:@them`. The poll is already scheduled
-(every 30 minutes, at :07 and :37); to watch one straight away, run **Actions →
+links them with `/link <zwift-id> member:@them`. The poll runs every 30 minutes, at :07 and :37, started by a timer in
+Supabase (`db/timer.sql` — it needs a GitHub token stored in Supabase's vault;
+the file says how). To watch one straight away, run **Actions →
 poll → Run workflow** and read the log.
 
 To pause polling, disable the workflow in the Actions tab (… → Disable
@@ -122,9 +124,12 @@ workflow) rather than editing the schedule.
 
 ## Things to know about this setup
 
-- **30 minutes is a floor, not a promise.** The poll runs at :07 and :37, and
-  scheduled workflows drift 5–20 minutes when GitHub is busy. A card up to ~50
-  minutes after ZwiftPower publishes the result is the normal worst case.
+- **The timer lives in Supabase, not GitHub.** GitHub's own schedule skipped
+  hours of slots on this repository, so a pg_cron job starts the poll at :07
+  and :37 through the GitHub API instead. GitHub's schedule stays as a 3-hourly
+  safety net. A card up to ~35 minutes after ZwiftPower publishes the result is
+  the normal worst case. If cards stop, check `net._http_response` in Supabase
+  for the last status codes (204 is good; 401 means the token expired).
 - **Scheduled workflows switch themselves off after 60 days without a push.**
   Silent, and the failure most likely to bite months from now. Push something,
   or re-enable it in the Actions tab.
