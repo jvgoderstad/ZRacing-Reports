@@ -1,7 +1,7 @@
-"""Environment-backed keyring so `zpdatafetch` works in a container.
+"""Environment-backed keyring so `zpdatafetch` works on a CI runner.
 
-`zpdatafetch` reads its credentials from the system keyring. Containers have no
-system keyring, and the library's own notes flag alternate backends as untested,
+`zpdatafetch` reads its credentials from the system keyring. Actions runners
+have no system keyring, and the library's own notes flag alternate backends as untested,
 so we install a tiny read-only backend that resolves lookups from environment
 variables instead. This is the least invasive shim available: it does not touch
 the library's config code, only the `keyring` module it delegates to.
@@ -14,7 +14,7 @@ with the two credentials the project actually needs given explicit aliases:
     zrdatafetch / authorization  <- ZWIFTRACING_AUTHORIZATION   (phase 2)
 
 Writes are held in memory only. Nothing should be persisting credentials from
-inside the container, and a silent no-op write would be worse than an obvious
+inside a runner, and a silent no-op write would be worse than an obvious
 in-memory one.
 """
 

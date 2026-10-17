@@ -1,23 +1,23 @@
 """In-memory store: the test double, and a usable dry-run mode.
 
-`zracing --dry-run` uses this so a new deployment can watch a poll cycle happen
+`zracing dry-run` uses this so a new deployment can watch a poll cycle happen
 before any Supabase project exists.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 from zracing.config import utcnow
-from zracing.models import Member, Rating, Season, StoredResult
+from zracing.models import Member, StoredResult
 
 
 class MemoryStore:
-    def __init__(self, members: list[Member] | None = None, season: Season | None = None) -> None:
+    def __init__(self, members: list[Member] | None = None) -> None:
         self._members: dict[int, Member] = {m.discord_id: m for m in (members or [])}
         self._results: dict[tuple[str, int], StoredResult] = {}
-        self._ratings: dict[tuple[int, int], Rating] = {}
-        self._season = season
+        self._state: dict[str, dict[str, Any]] = {}
 
     # -- members --------------------------------------------------------------
 
@@ -49,11 +49,6 @@ class MemoryStore:
         self._results[(stored.race_id, stored.result.zwift_id)] = stored
         return stored
 
-    def results_for_member(self, zwift_id: int, limit: int | None = None) -> list[StoredResult]:
-        rows = [s for s in self._results.values() if s.result.zwift_id == zwift_id]
-        rows.sort(key=_started_at_key, reverse=True)
-        return rows[:limit] if limit else rows
-
     def results_for_race(self, race_id: str) -> list[StoredResult]:
         return [s for s in self._results.values() if s.race_id == str(race_id)]
 
@@ -72,23 +67,13 @@ class MemoryStore:
         self._results[(str(race_id), zwift_id)] = replace(stored, recheck_requested=True)
         return True
 
-    def known_race_ids(self, zwift_id: int) -> set[str]:
-        return {race_id for race_id, zid in self._results if zid == zwift_id}
+    # -- state --------------------------------------------------------------
 
-    # -- seasons and ratings --------------------------------------------------
+    def get_state(self, key: str) -> dict[str, Any]:
+        return dict(self._state.get(key, {}))
 
-    def current_season(self) -> Season | None:
-        return self._season
-
-    def set_season(self, season: Season) -> None:
-        self._season = season
-
-    def get_rating(self, member_id: int, season_id: int) -> Rating | None:
-        return self._ratings.get((member_id, season_id))
-
-    def save_rating(self, rating: Rating) -> Rating:
-        self._ratings[(rating.member_id, rating.season_id)] = rating
-        return rating
+    def set_state(self, key: str, value: dict[str, Any]) -> None:
+        self._state[key] = dict(value)
 
 
 def _started_at_key(stored: StoredResult) -> float:

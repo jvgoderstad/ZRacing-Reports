@@ -1,16 +1,16 @@
-"""Posting cards over REST, with no gateway connection.
+"""Posting cards through a Discord webhook.
 
-The serverless shape has no always-on process, so there is nothing to hold a
-WebSocket. Discord webhooks cover exactly what the poller needs: post a message,
-and later edit that same message by id.
+There is no always-on process, so there is nothing to hold a gateway
+connection. Webhooks cover exactly what the poller needs: post a message, and
+later edit that same message by id.
 
 That last part is what makes this viable at all. Revision handling depends on
 patching one message for a day after the race, and a webhook can edit its own
 messages indefinitely via
 `PATCH /webhooks/{id}/{token}/messages/{message_id}`.
 
-This implements the same `Publisher` protocol as the gateway publisher, so the
-poller cannot tell the difference.
+This implements the poller's `Publisher` protocol; `zracing dry-run` swaps in
+a console one.
 """
 
 from __future__ import annotations
@@ -61,4 +61,6 @@ class WebhookPublisher:
 
     async def alert(self, message: str) -> None:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            await client.post(self._alerts, json={"content": f"🛠 {message}"})
+            response = await client.post(self._alerts, json={"content": f"🛠 {message}"})
+        if response.status_code >= 400:
+            log.error("webhook alert failed: %s %s", response.status_code, response.text[:200])

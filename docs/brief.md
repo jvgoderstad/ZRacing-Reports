@@ -1,4 +1,9 @@
-# ZRacing Reports
+# ZRacing Reports — original brief
+
+> The design brief the project was built from, kept for its reasoning. Where it
+> describes the runtime (an always-on Docker container, APScheduler, discord.py,
+> a `seasons` table) it is superseded: the bot now runs on GitHub Actions,
+> Vercel and a Discord webhook, and seasons are computed. See the README.
 
 A Discord bot for a small private group. When a member finishes a Zwift race, the bot posts a report card with their result. iRacing-style, five mates instead of fifty thousand.
 

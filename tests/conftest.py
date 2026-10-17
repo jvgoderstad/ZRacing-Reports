@@ -6,13 +6,14 @@ import pytest
 
 from zracing.config import Config
 from zracing.models import Member, RaceResult, Season, Status, StoredResult
+from zracing.seasons import season_at
 
 RACE_START = datetime(2026, 8, 19, 6, 30, tzinfo=UTC)
 
 
 @pytest.fixture
 def config() -> Config:
-    return Config()
+    return Config(season_start=RACE_START - timedelta(days=7))
 
 
 @pytest.fixture
@@ -24,13 +25,8 @@ def members() -> list[Member]:
 
 
 @pytest.fixture
-def season() -> Season:
-    return Season(
-        id=1,
-        name="Season 1",
-        starts_at=RACE_START - timedelta(days=7),
-        ends_at=RACE_START + timedelta(weeks=5),
-    )
+def season(config) -> Season:
+    return season_at(config, RACE_START)
 
 
 def make_result(**overrides) -> RaceResult:

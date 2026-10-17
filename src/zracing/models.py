@@ -9,7 +9,7 @@ until a ZwiftRacing key exists.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from enum import StrEnum
 
 
@@ -44,10 +44,6 @@ class Flag(StrEnum):
 
     UNRANKED = "unranked"
     """Finished outside the ranked field (sweep, pace partner, late join)."""
-
-
-PENALISED_FLAGS = frozenset({Flag.POWER_ANOMALY, Flag.UPGRADE, Flag.DISQUALIFIED})
-"""Flags that always cost Clean, regardless of configuration."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,11 +117,6 @@ class RaceResult:
     is_final: bool = False
 
     source: str = "zwiftpower"
-
-    @property
-    def clean_finish(self) -> bool:
-        """True when nothing in the result should cost the rider Clean."""
-        return not self.flags
 
     def merged_with(self, other: RaceResult) -> RaceResult:
         """Overlay a fresher fetch from `other`'s source.
@@ -228,10 +219,10 @@ class StoredResult:
     last_checked_at: datetime | None = None
     recheck_count: int = 0
     recheck_requested: bool = False
-    """Set by `/recheck`. There is no always-on process in the serverless
-    deployment to act on the command directly, so the request is left here for
-    the next poll cycle to pick up — and it overrides both the schedule and
-    `is_final`, which is what "force" has to mean."""
+    """Set by `/recheck`. There is no always-on process to act on the command
+    directly, so the request is left here for the next poll cycle to pick up —
+    and it overrides both the schedule and `is_final`, which is what "force" has
+    to mean."""
 
     @property
     def race_id(self) -> str:
@@ -240,7 +231,7 @@ class StoredResult:
 
 @dataclass(slots=True)
 class Season:
-    """A six-week block. Nothing resets at the boundary — see the brief."""
+    """A block of SEASON_WEEKS, numbered from SEASON_START. See `zracing.seasons`."""
 
     id: int
     name: str
@@ -259,19 +250,6 @@ class Season:
 
 
 @dataclass(slots=True)
-class Rating:
-    """A member's standing within a season."""
-
-    member_id: int
-    season_id: int
-    clean: float = 5.0
-    races_count: int = 0
-    zp_points: float = 0.0
-    velo: float | None = None
-    velo_rank: int | None = None
-
-
-@dataclass(slots=True)
 class HeadToHead:
     """Aggregated record between two members."""
 
@@ -287,6 +265,3 @@ class HeadToHead:
         if not self.margins_s:
             return None
         return sum(self.margins_s) / len(self.margins_s)
-
-
-SEASON_LENGTH = timedelta(weeks=6)

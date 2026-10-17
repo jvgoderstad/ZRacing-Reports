@@ -1,6 +1,6 @@
 """Supabase-backed store.
 
-Supabase over SQLite so state survives container rebuilds and the tables can be
+Supabase over SQLite so state survives between poll runs and the tables can be
 read from a browser when something looks wrong at seven in the morning.
 
 The schema keys races by `zwift_event_id` and members by `discord_id`; this
@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from zracing.config import utcnow
-from zracing.models import Flag, Member, RaceResult, Rating, Season, Status, StoredResult
+from zracing.models import Flag, Member, RaceResult, Status, StoredResult
 
 log = logging.getLogger(__name__)
 
@@ -118,16 +118,19 @@ class SupabaseStore:
         member_id = self.member_row_id(zwift_id)
         if member_id is None:
             return None
+        # `!inner` is load-bearing. Without it PostgREST filters only the
+        # embedded race — every result of the member comes back, non-matching
+        # ones with `races: null` — and `limit(1)` then picks an arbitrary one.
+        # That made a carded race look new and post a second card.
         rows = (
             self._db.table("results")
-            .select("*, races(*), members(*)")
+            .select("*, races!inner(*), members(*)")
             .eq("member_id", member_id)
             .eq("races.zwift_event_id", str(race_id))
             .limit(1)
             .execute()
             .data
-        )
-        rows = [row for row in rows or [] if row.get("races")]
+        ) or []
         return self._stored(rows[0]) if rows else None
 
     def save_result(self, stored: StoredResult) -> StoredResult:
@@ -167,20 +170,6 @@ class SupabaseStore:
         }
         self._db.table("results").upsert(payload, on_conflict="member_id,race_id").execute()
         return stored
-
-    def results_for_member(self, zwift_id: int, limit: int | None = None) -> list[StoredResult]:
-        member_id = self.member_row_id(zwift_id)
-        if member_id is None:
-            return []
-        query = (
-            self._db.table("results")
-            .select("*, races(*), members(*)")
-            .eq("member_id", member_id)
-            .order("id", desc=True)
-        )
-        if limit:
-            query = query.limit(limit)
-        return [self._stored(row) for row in query.execute().data or []]
 
     def results_for_race(self, race_id: str) -> list[StoredResult]:
         rows = (
@@ -241,19 +230,6 @@ class SupabaseStore:
         ) or []
         return bool(updated)
 
-    def known_race_ids(self, zwift_id: int) -> set[str]:
-        member_id = self.member_row_id(zwift_id)
-        if member_id is None:
-            return set()
-        rows = (
-            self._db.table("results")
-            .select("races(zwift_event_id)")
-            .eq("member_id", member_id)
-            .execute()
-            .data
-        ) or []
-        return {str(row["races"]["zwift_event_id"]) for row in rows if row.get("races")}
-
     def _stored(self, row: dict[str, Any]) -> StoredResult:
         race = row.get("races") or {}
         member_row = row.get("members") or {}
@@ -298,61 +274,14 @@ class SupabaseStore:
             recheck_requested=bool(row.get("recheck_requested")),
         )
 
-    # -- seasons and ratings --------------------------------------------------
+    # -- state --------------------------------------------------------------
 
-    def current_season(self) -> Season | None:
-        now = _iso(utcnow())
+    def get_state(self, key: str) -> dict[str, Any]:
         rows = (
-            self._db.table("seasons")
-            .select("*")
-            .lte("starts_at", now)
-            .gte("ends_at", now)
-            .limit(1)
-            .execute()
-            .data
+            self._db.table("poller_state").select("value").eq("key", key).limit(1).execute().data
         ) or []
-        if not rows:
-            return None
-        row = rows[0]
-        return Season(
-            id=int(row["id"]),
-            name=row.get("name") or "",
-            starts_at=_dt(row["starts_at"]),  # type: ignore[arg-type]
-            ends_at=_dt(row["ends_at"]),  # type: ignore[arg-type]
-        )
+        return dict(rows[0]["value"] or {}) if rows else {}
 
-    def get_rating(self, member_id: int, season_id: int) -> Rating | None:
-        rows = (
-            self._db.table("ratings")
-            .select("*")
-            .eq("member_id", member_id)
-            .eq("season_id", season_id)
-            .limit(1)
-            .execute()
-            .data
-        ) or []
-        if not rows:
-            return None
-        row = rows[0]
-        return Rating(
-            member_id=member_id,
-            season_id=season_id,
-            clean=float(row.get("clean") or 5.0),
-            races_count=int(row.get("races_count") or 0),
-            zp_points=float(row.get("zp_points") or 0.0),
-            velo=row.get("velo"),
-            velo_rank=row.get("velo_rank"),
-        )
-
-    def save_rating(self, rating: Rating) -> Rating:
-        payload = {
-            "member_id": rating.member_id,
-            "season_id": rating.season_id,
-            "clean": round(rating.clean, 2),
-            "races_count": rating.races_count,
-            "zp_points": rating.zp_points,
-            "velo": rating.velo,
-            "velo_rank": rating.velo_rank,
-        }
-        self._db.table("ratings").upsert(payload, on_conflict="member_id,season_id").execute()
-        return rating
+    def set_state(self, key: str, value: dict[str, Any]) -> None:
+        payload = {"key": key, "value": value, "updated_at": _iso(utcnow())}
+        self._db.table("poller_state").upsert(payload, on_conflict="key").execute()

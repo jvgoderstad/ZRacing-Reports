@@ -1,14 +1,16 @@
 """The poll cycle.
 
-Every 20 minutes: ask the provider what each member has finished, card anything
-new, and re-check anything still open. Five members means five light requests
-per cycle, issued one at a time.
+One cycle: ask the provider what each member has finished, card anything new,
+and re-check anything still open. GitHub Actions runs one every 20 minutes
+(`zracing poll`). Five members means five light requests per cycle, issued one
+at a time.
 
 The provider is synchronous — `zpdatafetch` is — so every call is pushed to a
-worker thread rather than blocking the Discord gateway heartbeat.
+worker thread.
 
 Silent failure is the default failure mode of a poller. Two cycles in a row
 where nothing at all comes back for anyone gets posted to the alerts channel.
+Each cycle is a fresh process, so the count lives in the store.
 """
 
 from __future__ import annotations
@@ -25,9 +27,12 @@ from zracing.models import Member, RaceDetection, RaceResult, StoredResult
 from zracing.providers.base import ResultsProvider
 from zracing.ratings.standings import profile_summary
 from zracing.revision import apply_revision, is_due
+from zracing.seasons import current_season
 from zracing.storage.base import Store
 
 log = logging.getLogger(__name__)
+
+WATCHDOG_KEY = "watchdog"
 
 
 class Publisher(Protocol):
@@ -66,8 +71,6 @@ class Poller:
         self.store = store
         self.publisher = publisher
         self.config = config
-        self._empty_cycles = 0
-        self._alerted = False
 
     # -- cycle ----------------------------------------------------------------
 
@@ -196,7 +199,7 @@ class Poller:
 
     async def _render(self, stored: StoredResult) -> Card:
         members = await asyncio.to_thread(self.store.list_members)
-        season = await asyncio.to_thread(self.store.current_season)
+        season = current_season(self.config)
         others = await asyncio.to_thread(self.store.results_for_race, stored.race_id)
         history = await asyncio.to_thread(self.store.all_results)
         # The result being carded may not be saved yet, and if it is, this copy
@@ -218,24 +221,32 @@ class Poller:
         shape a ZwiftPower login change takes, and it looks exactly like a quiet
         week until someone asks why their race never appeared.
         """
+        state = await asyncio.to_thread(self.store.get_state, WATCHDOG_KEY)
+        dead_cycles = int(state.get("dead_cycles", 0))
+        alerted = bool(state.get("alerted", False))
+
         healthy = getattr(self.provider, "healthy", True)
-        dead = report.errors > 0 or not healthy
-        if dead:
-            self._empty_cycles += 1
-        else:
-            self._empty_cycles = 0
-            if self._alerted:
+        if report.errors == 0 and healthy:
+            if alerted:
                 await self.publisher.alert("Poller recovered — results are flowing again.")
-                self._alerted = False
+            if dead_cycles or alerted:
+                await asyncio.to_thread(self.store.set_state, WATCHDOG_KEY, {})
             return
 
-        if self._empty_cycles >= 2 and not self._alerted:
-            self._alerted = True
+        dead_cycles += 1
+        if dead_cycles >= 2 and not alerted:
+            alerted = True
             await self.publisher.alert(
-                f"Poller has returned nothing for all {len(members)} members "
-                f"for {self._empty_cycles} cycles running. ZwiftPower login or "
-                f"layout has probably changed."
+                f"Poller has failed for {dead_cycles} cycles running "
+                f"({len(members)} members, {report.errors} errors this cycle). "
+                f"ZwiftPower login or layout has probably changed — check the "
+                f"poll workflow's log."
             )
+        await asyncio.to_thread(
+            self.store.set_state,
+            WATCHDOG_KEY,
+            {"dead_cycles": dead_cycles, "alerted": alerted},
+        )
 
 
 def _with_detection_metadata(result: RaceResult, detection: RaceDetection) -> RaceResult:

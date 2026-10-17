@@ -29,8 +29,8 @@ def keypair():
 
 
 @pytest.fixture
-def commands(members, season, config):
-    store = MemoryStore(members=members, season=season)
+def commands(members, config):
+    store = MemoryStore(members=members)
     store.save_result(make_stored(members[0]))
     return Commands(store, config), store
 
@@ -194,3 +194,20 @@ def test_the_payload_is_json_serialisable(commands):
     """Whatever comes back has to survive json.dumps in the Vercel handler."""
     handlers, _ = commands
     json.dumps(dispatch(interaction("standings"), handlers))
+
+
+# -- the GET status report ----------------------------------------------------
+
+
+def test_a_real_public_key_is_echoed_for_doctor():
+    from zracing.interactions import public_key_status
+
+    assert public_key_status("AB" * 32) == ("ab" * 32, None)
+
+
+def test_a_bot_token_in_the_public_key_field_is_never_echoed():
+    from zracing.interactions import public_key_status
+
+    shown, problem = public_key_status("MTU2MDkyOTg3MDAyMjk2NzMyNg.GxxxxX.not-a-real-token")
+    assert shown == ""
+    assert "not a public key" in problem

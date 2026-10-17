@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from tests.conftest import make_stored
 from zracing.bot import views
-from zracing.models import Status
 from zracing.ratings.standings import head_to_head, profile_summary, standings
 
 
@@ -59,11 +58,4 @@ def test_season_status(season):
 
 
 def test_season_status_with_no_season():
-    assert "No season is running" in views.season_text(None, races=0)
-
-
-def test_recheck_reports_whether_anything_moved(members):
-    before = make_stored(members[0])
-    after = make_stored(members[0], position_cat=3, status=Status.FINAL)
-    assert "Card updated" in views.recheck_text(before, after)
-    assert "nothing moved" in views.recheck_text(before, before)
+    assert "has not started" in views.season_text(None, races=0)

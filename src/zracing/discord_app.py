@@ -1,28 +1,28 @@
-#!/usr/bin/env python3
-"""Register the six slash commands with Discord.
+"""The Discord application: command definitions and the setup calls.
 
-The gateway client syncs its command tree on connect. With no gateway there is
-nothing to do that, so this script PUTs the definitions directly. Run it once,
-and again whenever a command's name, description or options change.
-
-    DISCORD_APP_ID=... DISCORD_BOT_TOKEN=... DISCORD_GUILD_ID=... \
-      python scripts/register_commands.py
+With no gateway connection there is nothing to sync the command tree on
+connect, so `zracing register` PUTs these definitions directly. Run it again
+whenever a command's name, description or options change.
 
 Guild-scoped registration is deliberate: it takes effect immediately, where
 global commands can take an hour to propagate. This is a single-guild bot.
+
+Everything here needs only the bot token: the application id and public key
+are read back from Discord rather than configured by hand.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import sys
+from typing import Any
 
 import httpx
 
+API = "https://discord.com/api/v10"
+TIMEOUT = 30.0
+
 STRING, INTEGER, USER = 3, 4, 6
 
-COMMANDS = [
+COMMANDS: list[dict[str, Any]] = [
     {
         "name": "link",
         "description": "Map your Discord account to a Zwift rider id",
@@ -76,40 +76,41 @@ COMMANDS = [
 ]
 
 
-def main() -> int:
-    app_id = os.environ.get("DISCORD_APP_ID", "")
-    token = os.environ.get("DISCORD_BOT_TOKEN", "") or os.environ.get("DISCORD_TOKEN", "")
-    guild_id = os.environ.get("DISCORD_GUILD_ID", "")
+class DiscordError(RuntimeError):
+    pass
 
-    missing = [
-        name
-        for name, value in (
-            ("DISCORD_APP_ID", app_id),
-            ("DISCORD_BOT_TOKEN", token),
-            ("DISCORD_GUILD_ID", guild_id),
-        )
-        if not value
-    ]
-    if missing:
-        print(f"missing {', '.join(missing)}", file=sys.stderr)
-        return 2
 
-    url = f"https://discord.com/api/v10/applications/{app_id}/guilds/{guild_id}/commands"
-    response = httpx.put(
-        url,
+def _call(method: str, path: str, token: str, **kwargs: Any) -> Any:
+    response = httpx.request(
+        method,
+        f"{API}{path}",
         headers={"Authorization": f"Bot {token}"},
-        json=COMMANDS,
-        timeout=30.0,
+        timeout=TIMEOUT,
+        **kwargs,
     )
     if response.status_code >= 400:
-        print(f"FAIL  {response.status_code}: {response.text[:500]}", file=sys.stderr)
-        return 1
-
-    registered = [command["name"] for command in response.json()]
-    print(f"OK    registered {len(registered)} commands: {', '.join(sorted(registered))}")
-    print(json.dumps(response.json(), indent=2)[:400])
-    return 0
+        raise DiscordError(f"{method} {path}: {response.status_code} {response.text[:300]}")
+    return response.json() if response.content else None
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def application(token: str) -> dict[str, Any]:
+    """The bot's own application: `id`, `verify_key`, `interactions_endpoint_url`…"""
+    return _call("GET", "/applications/@me", token)
+
+
+def register_commands(token: str, guild_id: str) -> list[str]:
+    app_id = application(token)["id"]
+    registered = _call(
+        "PUT", f"/applications/{app_id}/guilds/{guild_id}/commands", token, json=COMMANDS
+    )
+    return sorted(command["name"] for command in registered)
+
+
+def set_interactions_endpoint(token: str, url: str) -> None:
+    """Point Discord at the Vercel endpoint.
+
+    Discord tests the URL before accepting it — a signed PING and a request
+    with a bad signature that must get a 401 — so this fails unless the
+    deployment is live and has the right DISCORD_PUBLIC_KEY.
+    """
+    _call("PATCH", "/applications/@me", token, json={"interactions_endpoint_url": url})

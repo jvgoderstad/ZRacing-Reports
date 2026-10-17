@@ -1,0 +1,27 @@
+# Lint and test. Needs no secrets: the suite runs against an in-memory store and
+# injected fetchers.
+#
+# Pull requests and main only — on a private repo every run spends the same
+# free minutes the poller needs.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: pytest -q
