@@ -163,7 +163,7 @@ see what the bot would post.
 | `/link <zwift-id> [@member]` | Map a Discord user to a Zwift rider — yourself, or with `member`, someone else (needs Manage Server) |
 | `/profile [@member]` | Record, trends, recent races and a category estimate (95% of best 20m against ZwiftPower's W/kg and watts lines) |
 | `/form [@member]` | The last 30 days against the rest of the window: W/kg and finishes with rolling averages, and a trend |
-| `/style [@member]` | Sprinter, puncheur, pursuiter, climber, TT or all-rounder: each duration's best ranked as a percentile among everyone in the members' races, the way ZwiftRacing.app names phenotypes |
+| `/style [@member]` | Sprinter, puncheur, pursuiter, climber, TT or all-rounder: each duration ranked against the whole field of every race the rider rode, averaged, the way ZwiftRacing.app names phenotypes |
 | `/leaderboard [metric]` | Every member ranked on one number: best 20m/5m/1m/15s W/kg, average W/kg or finish, races, wins, podiums, points |
 | `/records [@member]` | Personal bests: best finish, 20m/5m/1m power, race W/kg |
 | `/h2h @member` | Head-to-head: scoreline, side-by-side stats, both power curves in W/kg, gap trend and every race you rode together |
@@ -260,12 +260,12 @@ merges wrongly is a one-line fix.
   long history takes a while; it stops cleanly before its 3-hour limit and a
   second run continues where it left off. The full history feeds PBs,
   milestones and rivalries; the history cards still count the last 90 days.
-- **`/style` ranks riders against everyone in the members' races**, not only
+- **`/style` ranks riders against the whole field of each race**, not only
   the members: ZwiftPower's result page for a race carries every finisher's
   power curve, and the poller keeps those rows (`field_powers`) for each new
   race. For races stored before that, run **import history** with `what` set
-  to `field` (and `days` 90). The poller turns the last 90 days of rows into
-  percentiles, so a reply reads one small row.
+  to `field` (and `days` 90). The poller averages each member's percentile per
+  duration over the last 90 days, so a reply reads one small row.
 - Results stored before a new field existed (the full power curve, heart rate
   and weight came with the image cards) can be filled in by running the **poll**
   workflow by hand with `refresh_days` set, e.g. 90. It re-reads those races

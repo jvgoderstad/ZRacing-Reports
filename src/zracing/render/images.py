@@ -915,10 +915,10 @@ STYLE_COLOURS = {"Sprinter": ACCENT, "Puncheur": GOOD, "Pursuiter": GOLD, "Climb
 
 
 def style_card(data: Style, days: int = 90) -> bytes:
-    """Where a rider's power curve ranks among Zwift racers, and the style that names."""
+    """Where a rider's power curve ranks against the race field, and the style that names."""
     c = Canvas()
-    against = (f"Ranked against {data.population:,} Zwift racers" if data.population
-               else "Power profile")
+    against = (f"Ranked against the field in {data.races} race{'s' if data.races != 1 else ''}"
+               if data.ranked else "Power profile")
     _header(c, data.member.display_name, f"{against} · {_span(days)}",
             "zRacing Reports · rider style")
     colour = STYLE_COLOURS[data.label]
@@ -945,10 +945,10 @@ def style_card(data: Style, days: int = 90) -> bytes:
         _radar_legend(c, PAD + INNER - 24, c.y + 22, data, anchor_right=True)
         _radar(c, PAD + INNER / 2, c.y + 290, 180, data, label_size=22)
         c.text(PAD + INNER / 2, c.y + h - 36,
-               "Edge = the best of the racers · inner ring = the lowest", 19, fill=MUTED,
-               anchor="ma")
+               "Edge = first in the field · inner ring = last", 19, fill=MUTED, anchor="ma")
         c.y += h + GAP
-    _footer(c, f"{basis(days)} · against the members' races", "zRacing Reports")
+    _footer(c, f"{basis(days)} · {data.population:,} racers in the members' races"
+            if data.population else basis(days), "zRacing Reports")
     return c.png()
 
 
@@ -960,7 +960,7 @@ def _rider_colour(data: Style) -> str:
 
 def _radar(c: Canvas, cx: float, cy: float, r: float, data: Style,
            label_size: int = 20) -> None:
-    """The rider over the members' average, each axis a percentile of the racers."""
+    """The rider over the members' average, each axis a percentile of the race field."""
     d = data.durations
     c.radar(cx, cy, r, [x.label for x in d], [
         ([Duration.spread(x.group_pct) for x in d], BLUE),
@@ -999,17 +999,17 @@ def _radar_panel(c: Canvas, data: Style) -> None:
     c.text(x, c.y + 174, f"Worst  {worst.label} {worst.wkg:.1f} W/kg · top {worst.top}%",
            21, fill=MUTED, max_width=width)
     _radar_legend(c, x, c.y + 222, data)
-    c.text(x, c.y + h - 40, f"Against {data.population:,} racers · /style for more", 17,
+    c.text(x, c.y + h - 40, f"Rank in the field, {data.races} races · /style for more", 17,
            fill=MUTED, max_width=width)
     c.y += h + GAP
 
 
 def _style_bars(c: Canvas, durations: Sequence[Duration]) -> None:
-    """Each duration's percentile among the racers, as a bar from 0 to 100."""
+    """Each duration's average percentile in the race field, as a bar from 0 to 100."""
     row_h = 58
     h = 74 + row_h * len(durations) + 6
     c.panel(PAD, c.y, INNER, h)
-    c.label(PAD + 24, c.y + 22, "Percentile among Zwift racers")
+    c.label(PAD + 24, c.y + 22, "Rank in the race field · average percentile")
     x0, length = PAD + 380, 250
     for i, d in enumerate(durations):
         y = c.y + 74 + i * row_h

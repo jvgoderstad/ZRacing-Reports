@@ -312,7 +312,8 @@ class Poller:
                 return None
             start = cutoff(self.config.stats_window_days) or datetime(1970, 1, 1, tzinfo=UTC)
             powers = await asyncio.to_thread(self.store.field_since, start)
-            built = population.build(powers, utcnow().isoformat())
+            members = await asyncio.to_thread(self.store.list_members)
+            built = population.build(powers, [m.zwift_id for m in members], utcnow().isoformat())
             await asyncio.to_thread(self.store.set_state, population.STATE_KEY, built.as_state())
             return built
         except Exception:

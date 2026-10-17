@@ -196,5 +196,6 @@ def style_text(data: Style) -> str:
              f"(#{best.rank} of {best.of} here)",
              f"Weakest: {worst.label} {worst.wkg:.1f} W/kg, top {worst.top}% "
              f"(#{worst.rank} of {worst.of} here)",
-             f"Ranked against {data.population:,} Zwift racers from the members' races."]
+             f"Ranked against the whole field in {data.races} races "
+             f"({data.population:,} racers across the members' races)."]
     return "\n".join(lines)

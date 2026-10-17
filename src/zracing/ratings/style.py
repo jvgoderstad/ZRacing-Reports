@@ -1,9 +1,8 @@
-"""Rider style: where a power curve ranks highest among Zwift racers.
+"""Rider style: where a power curve ranks highest against the race field.
 
-Every duration is read as a percentile of the population (see population.py):
-everyone in the members' races, the members included, each at their best in
-the window. The duration where the rider ranks highest names the style, the
-way ZwiftRacing.app names its phenotypes:
+Every duration is read as the rider's average percentile in the fields of
+their races (see population.py). The duration where the rider ranks highest
+names the style, the way ZwiftRacing.app names its phenotypes:
 
     Sprinter     5s, 15s, 30s
     Puncheur     1m, 2m
@@ -13,8 +12,8 @@ way ZwiftRacing.app names its phenotypes:
     All-rounder  the best rank is no more than STANDOUT points above the average
 
 Both W/kg and watts are ranked, so a heavy rider's raw power still counts. The
-group only supplies the rank among members shown beside each number. Power
-anomalies never count (see records.best_wkg).
+numbers shown are the rider's bests in the window, with their rank among the
+members. Power anomalies never count (see records.best_wkg).
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ from zracing.ratings.records import CURVE, best_wkg, counts
 STANDOUT = 5.0
 """Percentile points the best rank must clear the average by to stand out."""
 RADAR_FLOOR = 0.2
-"""The radar's inner ring: the population's lowest, so nobody is a dot."""
+"""The radar's inner ring: last in the field, so nobody is a dot."""
 
 TYPES = {
     "peak_5s": "Sprinter", "peak_15s": "Sprinter", "peak_30s": "Sprinter",
@@ -60,10 +59,10 @@ class Duration:
     of: int
     """Rank among the members with power at this duration."""
     pct: float | None = None
-    """Percentile of the population in W/kg: 90 means ahead of 90%."""
+    """Average percentile in the race field in W/kg: 90 means ahead of 90%."""
     pct_watts: float | None = None
     group_pct: float | None = None
-    """Where the members' average sits in the population."""
+    """The members' average percentile at this duration."""
 
     @property
     def top(self) -> int:
@@ -82,7 +81,9 @@ class Style:
     riders: int
     """Members with power in the window, this one included."""
     population: int = 0
-    """Racers ranked against; 0 when the population is not built yet."""
+    """Racers in all the members' races; 0 when the population is not built yet."""
+    races: int = 0
+    """This rider's races the ranks average over."""
     durations: list[Duration] = field(default_factory=list)
     label: str = "Unranked"
 
@@ -134,7 +135,8 @@ def label_for(durations: list[Duration]) -> str:
 
 def style(member: Member, members: Iterable[Member], history: Iterable[StoredResult],
           population: Population | None = None) -> Style:
-    """This member's style against `population`, ranked among the members too."""
+    """This member's style from their ranks in `population`, with their bests and
+    their rank among the members."""
     history = list(history)
     curves = {}
     for m in members:
@@ -148,6 +150,9 @@ def style(member: Member, members: Iterable[Member], history: Iterable[StoredRes
     own = curves.get(member.zwift_id)
     if not own:
         return data
+    ranks = population.ranks(member.zwift_id) if usable else None
+    others = [r for z in curves if usable and (r := population.ranks(z))]
+    data.races = ranks.races if ranks else 0
     for name, label, _ in CURVE:
         if name not in own:
             continue
@@ -156,11 +161,12 @@ def style(member: Member, members: Iterable[Member], history: Iterable[StoredRes
         group = sum(values) / len(values)
         d = Duration(name, label, wkg, watts, group, 1 + sum(v > wkg for v in values),
                      len(values))
-        if usable:
-            d.pct = population.percentile(name, wkg)
-            d.pct_watts = population.percentile(name, watts, "watts")
-            d.group_pct = population.percentile(name, group)
+        if ranks:
+            d.pct = ranks.wkg.get(name)
+            d.pct_watts = ranks.watts.get(name)
+            group_pcts = [r.wkg[name] for r in others if name in r.wkg]
+            d.group_pct = sum(group_pcts) / len(group_pcts) if group_pcts else None
         data.durations.append(d)
-    if usable:
+    if ranks:
         data.label = label_for(data.durations)
     return data

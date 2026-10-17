@@ -1,20 +1,24 @@
-"""The population /style ranks a rider against: everyone in the members' races.
+"""How each member ranks against the fields of the races they rode.
 
 ZwiftPower's result page for a race carries every finisher's power curve, not
-only the members'. Kept for the stats window, those rows are a few thousand
-Zwift racers measured the same way the members are: on trainers, in races.
-Ranking against them is what ZwiftRacing.app does with its whole database, and
-it is why the ranks mean something where a world-standard table (Coggan's) puts
-every Zwift racer down as a diesel: a race rarely holds an all-out sprint, and
-everyone in the population shares that.
+only the members'. Each member is ranked against everyone else in each of their
+races, duration by duration, and the ranks are averaged over the window. That
+compares like with like: the same course, the same day, the same race shape. A
+flat race with no sprint holds everyone's 5s down together, which is why a
+world-standard table (Coggan's) labels every Zwift racer a diesel and race
+ranks do not.
 
-The poll stores the population as percentile points, so a reply on Vercel reads
-one small row instead of thousands.
+Ranking a member's best-of-many-races against everyone else's single race would
+not be fair either: most of the field appears once, and a best of several races
+is inflated, short efforts most. Per-race ranks avoid that.
+
+The poll stores the averages, so a reply on Vercel reads one small row.
 """
 
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,89 +27,99 @@ from zracing.models import CURVE_FIELDS, FieldPower
 from zracing.storage.base import Store
 
 STATE_KEY = "population"
-POINTS = 101
-"""Percentile points kept per duration: 0, 1, … 100."""
 MIN_RIDERS = 20
-"""Fewer riders than this and a percentile means very little."""
+"""Fewer racers than this in all the members' races and ranks mean very little."""
+MIN_FIELD = 5
+"""A race with fewer riders at a duration than this does not count for it."""
+
+
+@dataclass(slots=True)
+class Ranks:
+    """One member's average percentile in their race fields, per duration:
+    90 means ahead of 90% of the field."""
+
+    races: int
+    wkg: dict[str, float] = field(default_factory=dict)
+    watts: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
 class Population:
     riders: int
     races: int
-    wkg: dict[str, list[float]] = field(default_factory=dict)
-    watts: dict[str, list[float]] = field(default_factory=dict)
+    members: dict[str, Ranks] = field(default_factory=dict)
+    """By Zwift id, as a string: the key survives the JSON round trip."""
     computed_at: str = ""
 
     @property
     def usable(self) -> bool:
         return self.riders >= MIN_RIDERS
 
-    def percentile(self, name: str, value: float, metric: str = "wkg") -> float | None:
-        """Share of the population below `value`, 0–100; None without data."""
-        points = (self.wkg if metric == "wkg" else self.watts).get(name)
-        if not points:
-            return None
-        if value <= points[0]:
-            return 0.0
-        if value >= points[-1]:
-            return 100.0
-        i = bisect_right(points, value)
-        lo, hi = points[i - 1], points[i]
-        frac = (value - lo) / (hi - lo) if hi > lo else 0.0
-        return (i - 1 + frac) * 100 / (len(points) - 1)
+    def ranks(self, zwift_id: int) -> Ranks | None:
+        return self.members.get(str(zwift_id))
 
     def as_state(self) -> dict[str, Any]:
         return {"riders": self.riders, "races": self.races, "computed_at": self.computed_at,
-                "wkg": self.wkg, "watts": self.watts}
+                "members": {k: {"races": r.races, "wkg": r.wkg, "watts": r.watts}
+                            for k, r in self.members.items()}}
 
     @classmethod
     def from_state(cls, state: dict[str, Any]) -> Population | None:
         if not state.get("riders"):
             return None
+        members = {str(k): Ranks(int(v.get("races") or 0), dict(v.get("wkg") or {}),
+                                 dict(v.get("watts") or {}))
+                   for k, v in (state.get("members") or {}).items()}
         return cls(riders=int(state["riders"]), races=int(state.get("races") or 0),
-                   wkg=dict(state.get("wkg") or {}), watts=dict(state.get("watts") or {}),
-                   computed_at=str(state.get("computed_at") or ""))
+                   members=members, computed_at=str(state.get("computed_at") or ""))
 
 
-def _points(values: list[float]) -> list[float]:
-    """POINTS evenly spaced percentiles of `values`, by linear interpolation."""
-    values = sorted(values)
-    n = len(values)
-    out = []
-    for k in range(POINTS):
-        pos = k * (n - 1) / (POINTS - 1)
-        i = int(pos)
-        j = min(i + 1, n - 1)
-        out.append(round(values[i] + (values[j] - values[i]) * (pos - i), 3))
-    return out
-
-
-def build(powers: Iterable[FieldPower], computed_at: str = "") -> Population:
-    """Each rider's best per duration across these rows, as percentile points."""
-    wkg: dict[str, dict[int, float]] = {name: {} for name in CURVE_FIELDS}
-    watts: dict[str, dict[int, float]] = {name: {} for name in CURVE_FIELDS}
+def build(powers: Iterable[FieldPower], member_ids: Iterable[int],
+          computed_at: str = "") -> Population:
+    """Each member's percentile in each race's field, averaged over their races."""
+    wanted = set(member_ids)
+    by_race: dict[str, list[FieldPower]] = defaultdict(list)
     riders: set[int] = set()
-    races: set[str] = set()
     for p in powers:
+        by_race[p.race_id].append(p)
         riders.add(p.zwift_id)
-        races.add(p.race_id)
+
+    sums: dict[int, dict[tuple[str, str], list[float]]] = defaultdict(lambda: defaultdict(list))
+    races: dict[int, int] = defaultdict(int)
+    for rows in by_race.values():
+        present = [p for p in rows if p.zwift_id in wanted]
+        if not present:
+            continue
+        for p in present:
+            races[p.zwift_id] += 1
         for name in CURVE_FIELDS:
-            w = getattr(p, name)
-            if not w:
-                continue
-            per_kg = w / p.weight_kg
-            if per_kg > wkg[name].get(p.zwift_id, 0):
-                wkg[name][p.zwift_id] = per_kg
-            if w > watts[name].get(p.zwift_id, 0):
-                watts[name][p.zwift_id] = w
-    return Population(
-        riders=len(riders), races=len(races), computed_at=computed_at,
-        wkg={name: _points(list(v.values())) for name, v in wkg.items() if v},
-        watts={name: _points(list(v.values())) for name, v in watts.items() if v},
-    )
+            for metric in ("wkg", "watts"):
+                values = sorted(v for p in rows if (v := _value(p, name, metric)) is not None)
+                if len(values) < MIN_FIELD:
+                    continue
+                for p in present:
+                    v = _value(p, name, metric)
+                    if v is not None:
+                        below = bisect_left(values, v)
+                        sums[p.zwift_id][(metric, name)].append(100 * below / (len(values) - 1))
+
+    members = {}
+    for zwift_id, count in races.items():
+        ranks = Ranks(races=count)
+        for (metric, name), pcts in sums[zwift_id].items():
+            getattr(ranks, metric)[name] = round(sum(pcts) / len(pcts), 1)
+        members[str(zwift_id)] = ranks
+    return Population(riders=len(riders), races=len(by_race), members=members,
+                      computed_at=computed_at)
+
+
+def _value(p: FieldPower, name: str, metric: str) -> float | None:
+    w = getattr(p, name)
+    if not w:
+        return None
+    return w / p.weight_kg if metric == "wkg" else float(w)
 
 
 def load(store: Store) -> Population | None:
-    """The population the last poll built, or None before the first one."""
+    """What the last poll built, or None before the first one."""
     return Population.from_state(store.get_state(STATE_KEY))

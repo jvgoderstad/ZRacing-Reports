@@ -185,7 +185,9 @@ def test_style_and_profile_with_a_population(members, race):
     from zracing.ratings.style import style
 
     _, others = race
-    pop = population()
+    from tests.test_style import FLAT
+
+    pop = population([(m, FLAT, 75.0) for m in members])
     ranked = style(members[0], members, others, pop)
     assert ranked.ranked
     assert size(images.style_card(ranked))[0] == 1000
