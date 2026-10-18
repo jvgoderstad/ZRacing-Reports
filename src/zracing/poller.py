@@ -125,6 +125,7 @@ class Poller:
 
     async def _detect_and_post(self, members: list[Member], report: CycleReport) -> None:
         detections = await asyncio.to_thread(self.provider.poll_members, members)
+        await self._fill_routes(detections)
         by_zwift_id = {member.zwift_id: member for member in members}
         now = utcnow()
         cutoff = now - timedelta(hours=self.config.backfill_window_hours)
@@ -283,6 +284,24 @@ class Poller:
             report.finalised += 1
         await asyncio.to_thread(self.store.save_result, updated)
         return updated
+
+    # -- routes ---------------------------------------------------------------
+
+    async def _fill_routes(self, detections: list[RaceDetection]) -> None:
+        """Give stored races the route their profile rows name. Free: the rows
+        came with this cycle's detection. Mostly a one-off for races stored
+        before routes were read; after that new races arrive with theirs."""
+        named = {d.race_id: d for d in detections if d.route}
+        if not named:
+            return
+        try:
+            missing = await asyncio.to_thread(self.store.races_without_route)
+            for race_id in missing & named.keys():
+                d = named[race_id]
+                await asyncio.to_thread(self.store.set_race_route, race_id, d.route,
+                                        d.distance_km)
+        except Exception:
+            log.exception("filling in routes failed")
 
     # -- population -----------------------------------------------------------
 
@@ -572,10 +591,12 @@ class Poller:
 
 
 def _with_detection_metadata(result: RaceResult, detection: RaceDetection) -> RaceResult:
-    """The per-race payload has no event name or date; the profile row does."""
+    """The per-race payload has no event name, date or route; the profile row does."""
     return replace(
         result,
         event_title=result.event_title or detection.event_title,
         started_at=result.started_at or detection.started_at,
         category=result.category or detection.category,
+        route=result.route or detection.route,
+        distance_km=result.distance_km or detection.distance_km,
     )

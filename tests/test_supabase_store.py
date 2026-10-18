@@ -103,3 +103,14 @@ def test_the_field_is_upserted_in_one_request_and_read_back():
 
     rows = store.field_since(datetime(2026, 9, 1, tzinfo=UTC))
     assert rows[0].weight_kg == 70.0 and rows[0].peak_20m == 250 and rows[0].peak_5s is None
+
+
+def test_races_without_a_route_are_found_and_filled_in():
+    client = FakeClient(responses=[[{"zwift_event_id": "5"}, {"zwift_event_id": "6"}], []])
+    store = SupabaseStore(client)
+    assert store.races_without_route() == {"5", "6"}
+    assert ("is_", "route", "null") in client.queries[0]
+    store.set_race_route("5", "Croissant, France", 22.0)
+    update = next(call for call in client.queries[1] if call[0] == "update")
+    assert update[1] == {"route": "Croissant, France", "distance_km": 22.0}
+    assert ("eq", "zwift_event_id", "5") in client.queries[1]

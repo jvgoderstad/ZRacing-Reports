@@ -39,6 +39,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "zracing.render" = ["fonts/*"]
+"zracing" = ["data/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

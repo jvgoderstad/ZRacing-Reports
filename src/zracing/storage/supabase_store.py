@@ -307,6 +307,24 @@ class SupabaseStore:
             recheck_requested=bool(row.get("recheck_requested")),
         )
 
+    def races_without_route(self) -> set[str]:
+        ids: list[str] = []
+        while True:
+            page = (
+                self._db.table("races").select("zwift_event_id").is_("route", "null")
+                .order("id").range(len(ids), len(ids) + self.PAGE - 1).execute().data
+            ) or []
+            ids.extend(str(row["zwift_event_id"]) for row in page)
+            if len(page) < self.PAGE:
+                break
+        return set(ids)
+
+    def set_race_route(self, race_id: str, route: str, distance_km: float | None) -> None:
+        payload: dict[str, Any] = {"route": route}
+        if distance_km:
+            payload["distance_km"] = distance_km
+        self._db.table("races").update(payload).eq("zwift_event_id", str(race_id)).execute()
+
     # -- field --------------------------------------------------------------
 
     def save_field(self, powers: list[FieldPower]) -> None:

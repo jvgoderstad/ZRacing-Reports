@@ -70,6 +70,8 @@ class RaceDetection:
     event_title: str = ""
     started_at: datetime | None = None
     category: str = ""
+    route: str | None = None
+    distance_km: float | None = None
     source: str = "zwiftpower"
 
 
