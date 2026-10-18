@@ -138,3 +138,17 @@ def test_zero_heart_rate_means_none():
     row = {**RESULT_ROW, "avg_hr": [0, 0], "max_hr": [0, 0]}
     result = mapping.result_from_result_row(row, race_id="1", zwift_id=1001)
     assert result.avg_hr is None and result.max_hr is None
+
+
+def test_any_riders_power_curve_counts_for_the_population():
+    power = mapping.field_power_from_row(RESULT_ROW | {"zwid": 7777}, race_id="9", started_at=None)
+    assert power is not None
+    assert (power.zwift_id, power.race_id, power.weight_kg) == (7777, "9", 74.5)
+    assert (power.peak_5s, power.peak_2m, power.peak_20m) == (980, 420, 291)
+    assert power.category == "B"
+
+
+def test_no_weight_no_power_or_a_flagged_file_never_counts():
+    for row in (RESULT_ROW | {"weight": [0, 0]}, RESULT_ROW | {"w1200": [0, 0]},
+                RESULT_ROW | {"w300": [900, 1]}, RESULT_ROW | {"zwid": None}):
+        assert mapping.field_power_from_row(row, race_id="9", started_at=None) is None

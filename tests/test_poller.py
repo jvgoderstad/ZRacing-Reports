@@ -678,3 +678,62 @@ async def test_refresh_fills_in_new_fields_and_keeps_review_state(store, config)
     assert publisher.posted == [] and publisher.edited == []
 
     assert await poller.refresh(days=90) == 0  # nothing stale left
+
+
+class FieldProvider(FakeProvider):
+    """A provider whose races carry a field of non-members too."""
+
+    def __init__(self, *args, riders=30, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.riders = riders
+        self.field_calls: list[str] = []
+
+    def fetch_field(self, race_id, started_at):
+        from zracing.models import FieldPower
+
+        self.field_calls.append(race_id)
+        return [FieldPower(race_id, 5000 + i, started_at, 75.0, peak_5s=700 + 10 * i,
+                           peak_20m=200 + 3 * i, category="B") for i in range(self.riders)]
+
+
+async def test_a_new_race_stores_its_field_and_rebuilds_the_population(store, config):
+    from zracing.ratings.population import load
+
+    started = utcnow() - timedelta(hours=1)
+    provider = FieldProvider(detections=[detection(started_at=started)],
+                             results={("4488123", 1001): make_result(started_at=started)})
+    poller = Poller(provider, store, FakePublisher(), config)
+    await poller.run_cycle()
+    assert provider.field_calls == ["4488123"]
+    assert len(store.field_since(started - timedelta(minutes=1))) == 30
+    pop = load(store)
+    assert pop.riders == 30 and pop.races == 1 and pop.usable
+
+    # A quiet cycle in a fresh process leaves a fresh population alone.
+    again = Poller(FieldProvider(), store, FakePublisher(), config)
+    assert await again.rebuild_population() is None
+
+
+async def test_import_field_fills_in_stored_races_once(store, config, members):
+    for race_id in ("1", "2"):
+        store.save_result(StoredResult(result=make_result(race_id=race_id, started_at=past(3)),
+                                       member=members[0]))
+    provider = FieldProvider()
+    poller = Poller(provider, store, FakePublisher(), config)
+    assert await poller.import_field(90) == 2
+    assert sorted(provider.field_calls) == ["1", "2"]
+
+    rerun = FieldProvider()
+    assert await Poller(rerun, store, FakePublisher(), config).import_field(90) == 0
+    assert rerun.field_calls == []
+
+
+async def test_import_field_fetches_rows_from_before_categories_again(store, config, members):
+    from zracing.models import FieldPower
+
+    store.save_result(StoredResult(result=make_result(race_id="1", started_at=past(3)),
+                                   member=members[0]))
+    store.save_field([FieldPower("1", 7, past(3), 70.0, peak_20m=250)])  # no category
+    provider = FieldProvider()
+    assert await Poller(provider, store, FakePublisher(), config).import_field(90) == 1
+    assert provider.field_calls == ["1"]

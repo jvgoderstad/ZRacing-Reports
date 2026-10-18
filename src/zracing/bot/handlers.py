@@ -15,6 +15,7 @@ from zracing.config import Config, utcnow
 from zracing.models import Member
 from zracing.ratings.form import form
 from zracing.ratings.leaderboard import METRICS, leaderboard
+from zracing.ratings.population import load as load_population
 from zracing.ratings.records import position, records
 from zracing.ratings.standings import head_to_head, profile_summary, standings
 from zracing.ratings.style import style
@@ -89,11 +90,13 @@ class Commands:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
         history = self._recent()
         text = views.profile_text(profile_summary(member, history))
-        # The power radar compares the member with everyone, so their bests count too.
-        radar = style(member, self.store.list_members(), history)
-        shown = [(d.name, round(d.wkg, 3), round(d.group_low, 3), round(d.group_best, 3))
-                 for d in radar.durations]
-        url = image_url(self.config, "profile", version(text, shown, radar.label),
+        # The power radar ranks the member against the population, which moves
+        # with every race stored, so its build time is part of the version.
+        pop = load_population(self.store)
+        radar = style(member, self.store.list_members(), history, pop)
+        shown = [(d.name, round(d.wkg, 3), round(d.group_wkg, 3)) for d in radar.durations]
+        url = image_url(self.config, "profile",
+                        version(text, shown, radar.label, pop and pop.computed_at),
                         rider=member.zwift_id)
         return _image_reply(text, url, f"{member.display_name} — race history")
 
@@ -179,12 +182,14 @@ class Commands:
         member = self.store.get_member_by_discord_id(discord_id)
         if member is None:
             return Reply(f"{display_name} has not linked a Zwift id yet — `/link`.", ephemeral=True)
-        data = style(member, self.store.list_members(), self._recent())
+        pop = load_population(self.store)
+        data = style(member, self.store.list_members(), self._recent(), pop)
         text = views.style_text(data)
         # Everyone's bests move this card, not only the member's own.
         shown = [(d.name, round(d.wkg, 3), round(d.group_wkg, 3), d.rank, d.of)
                  for d in data.durations]
-        url = image_url(self.config, "style", version(text, shown, data.riders),
+        url = image_url(self.config, "style",
+                        version(text, shown, data.riders, pop and pop.computed_at),
                         rider=member.zwift_id)
         return _image_reply(text, url, f"{member.display_name} — rider style")
 

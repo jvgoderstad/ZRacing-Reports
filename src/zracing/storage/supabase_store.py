@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from zracing.config import utcnow
-from zracing.models import Flag, Member, RaceResult, Status, StoredResult
+from zracing.models import CURVE_FIELDS, FieldPower, Flag, Member, RaceResult, Status, StoredResult
 
 log = logging.getLogger(__name__)
 
@@ -306,6 +306,36 @@ class SupabaseStore:
             recheck_count=int(row.get("recheck_count") or 0),
             recheck_requested=bool(row.get("recheck_requested")),
         )
+
+    # -- field --------------------------------------------------------------
+
+    def save_field(self, powers: list[FieldPower]) -> None:
+        if not powers:
+            return
+        payload = [{"race_id": p.race_id, "zwift_id": p.zwift_id,
+                    "started_at": _iso(p.started_at), "weight_kg": p.weight_kg,
+                    "category": p.category,
+                    **{name: getattr(p, name) for name in CURVE_FIELDS}} for p in powers]
+        self._db.table("field_powers").upsert(payload, on_conflict="race_id,zwift_id").execute()
+
+    def field_since(self, since: datetime) -> list[FieldPower]:
+        rows: list[dict] = []
+        while True:
+            page = (
+                self._db.table("field_powers").select("*")
+                .gte("started_at", since.isoformat())
+                .order("race_id").order("zwift_id")
+                .range(len(rows), len(rows) + self.PAGE - 1)
+                .execute()
+                .data
+            ) or []
+            rows.extend(page)
+            if len(page) < self.PAGE:
+                break
+        return [FieldPower(race_id=str(r["race_id"]), zwift_id=int(r["zwift_id"]),
+                           started_at=_dt(r.get("started_at")), weight_kg=float(r["weight_kg"]),
+                           category=r.get("category"),
+                           **{name: r.get(name) for name in CURVE_FIELDS}) for r in rows]
 
     # -- state --------------------------------------------------------------
 

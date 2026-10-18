@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from zracing.config import utcnow
-from zracing.models import Member, StoredResult
+from zracing.models import FieldPower, Member, StoredResult
 
 
 class MemoryStore:
@@ -19,6 +19,7 @@ class MemoryStore:
         self._members: dict[int, Member] = {m.discord_id: m for m in (members or [])}
         self._results: dict[tuple[str, int], StoredResult] = {}
         self._state: dict[str, dict[str, Any]] = {}
+        self._field: dict[tuple[str, int], FieldPower] = {}
 
     # -- members --------------------------------------------------------------
 
@@ -71,6 +72,16 @@ class MemoryStore:
             return False
         self._results[(str(race_id), zwift_id)] = replace(stored, recheck_requested=True)
         return True
+
+    # -- field --------------------------------------------------------------
+
+    def save_field(self, powers: list[FieldPower]) -> None:
+        for power in powers:
+            self._field[(power.race_id, power.zwift_id)] = power
+
+    def field_since(self, since: datetime) -> list[FieldPower]:
+        return [p for p in self._field.values()
+                if p.started_at is not None and p.started_at >= since]
 
     # -- state --------------------------------------------------------------
 

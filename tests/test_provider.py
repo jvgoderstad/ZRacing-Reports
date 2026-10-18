@@ -151,3 +151,16 @@ def test_it_satisfies_the_interface():
     from zracing.providers.base import ResultsProvider
 
     assert isinstance(ZwiftPowerProvider(), ResultsProvider)
+
+
+def test_the_field_comes_from_the_cached_result(config):
+    recorder = Recorder(result={"data": [
+        {"zwid": 1001, "category": "B", "weight": [75.0, 0], "w1200": [270, 0], "w5": [900, 0]},
+        {"zwid": 3003, "category": "A", "weight": [70.0, 0], "w1200": [320, 0]},
+        {"zwid": 4004, "category": "C"},  # no power meter
+    ]})
+    provider = build(config, recorder)
+    provider.fetch_result("4488123", MEMBERS[0])
+    field = provider.fetch_field("4488123", None)
+    assert recorder.result_calls == [4488123]
+    assert [(p.zwift_id, p.peak_20m) for p in field] == [(1001, 270), (3003, 320)]

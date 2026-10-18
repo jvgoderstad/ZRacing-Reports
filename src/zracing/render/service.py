@@ -90,7 +90,10 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
             raise NotFound
         history = windowed(store, window_days)
         if kind == "profile":
-            return images.profile_card(member, history, days=window_days)
+            from zracing.ratings.population import load
+
+            return images.profile_card(member, history, days=window_days,
+                                       population=load(store))
         from zracing.ratings.records import records
 
         return images.records_card(records(member, history), history, days=window_days)
@@ -126,13 +129,15 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         return images.form_card(form(member, history, utcnow()), days=window_days)
 
     if kind == "style":
+        from zracing.ratings.population import load
         from zracing.ratings.style import style
 
         member = store.get_member_by_zwift_id(int(params["rider"]))
         if member is None:
             raise NotFound
         history = windowed(store, window_days)
-        return images.style_card(style(member, store.list_members(), history), days=window_days)
+        return images.style_card(style(member, store.list_members(), history, load(store)),
+                                 days=window_days)
 
     if kind == "monthly":
         from zracing.monthly import monthly_data

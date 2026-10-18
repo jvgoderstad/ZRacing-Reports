@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Protocol
 
-from zracing.models import Member, StoredResult
+from zracing.models import FieldPower, Member, StoredResult
 
 
 class Store(Protocol):
@@ -34,6 +34,12 @@ class Store(Protocol):
 
     def mark_due(self, race_id: str, zwift_id: int) -> bool:
         """Flag one result for re-check on the next cycle. False if unknown."""
+        ...
+
+    # everyone's power in the members' races: the style percentiles' population
+    def save_field(self, powers: list[FieldPower]) -> None: ...
+    def field_since(self, since: datetime) -> list[FieldPower]:
+        """Field rows of races started at or after `since`."""
         ...
 
     # poller bookkeeping that has to outlive a single process

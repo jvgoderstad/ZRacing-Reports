@@ -17,6 +17,7 @@ from zracing.ratings.category import THRESHOLDS, Estimate, estimate
 from zracing.ratings.form import ROLLING, Form, rolling
 from zracing.ratings.leaderboard import METRICS, Entry, top_percent
 from zracing.ratings.moments import milestones, rivalries
+from zracing.ratings.population import Population
 from zracing.ratings.records import (
     CURVE,
     Records,
@@ -42,6 +43,7 @@ from zracing.render.canvas import (
     LABEL,
     MUTED,
     PAD,
+    SILVER,
     STATUS_COLOURS,
     TEXT,
     WIDTH,
@@ -319,7 +321,7 @@ def group_card(results: Sequence[StoredResult]) -> bytes:
 
 
 def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 6,
-                 days: int = 90) -> bytes:
+                 days: int = 90, population: Population | None = None) -> bytes:
     """Race history: headline numbers, two trends, the latest races as rows."""
     mine = sorted((s for s in results if s.result.zwift_id == member.zwift_id),
                   key=lambda s: s.result.started_at.timestamp() if s.result.started_at else 0)
@@ -339,8 +341,8 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
     guess = estimate(counted)
     if guess:
         _category_gauge(c, guess)
-    profile = style(member, members_in(results), results)
-    if profile.durations:
+    profile = style(member, members_in(results), results, population)
+    if profile.durations and profile.ranked:
         _radar_panel(c, profile)
 
     last = [s.result for s in mine[-10:]]
@@ -908,15 +910,17 @@ def monthly_card(data: Monthly) -> bytes:
 
 # -- rider style ------------------------------------------------------------------
 
-STYLE_COLOURS = {"Sprinter": ACCENT, "Puncheur": GOOD, "Diesel": BLUE, "All-rounder": LABEL}
+STYLE_COLOURS = {"Sprinter": ACCENT, "Puncheur": GOOD, "Pursuiter": GOLD, "Climber": BLUE,
+                 "TT": SILVER, "All-rounder": LABEL, "Unranked": MUTED}
 
 
 def style_card(data: Style, days: int = 90) -> bytes:
-    """The shape of a rider's power curve against the group's average."""
+    """Where a rider's power curve ranks against the race field, and the style that names."""
     c = Canvas()
-    _header(c, data.member.display_name,
-            f"Power profile against {data.riders} rider{'s' if data.riders != 1 else ''} · "
-            f"{_span(days)}", "zRacing Reports · rider style")
+    against = (f"Ranked against the field in {data.races} race{'s' if data.races != 1 else ''}"
+               if data.ranked else "Power profile")
+    _header(c, data.member.display_name, f"{against} · {_span(days)}",
+            "zRacing Reports · rider style")
     colour = STYLE_COLOURS[data.label]
 
     h = 150
@@ -925,51 +929,47 @@ def style_card(data: Style, days: int = 90) -> bytes:
     c.text(PAD + 24, c.y + 52, data.label.upper() if data.durations else "NOT ENOUGH DATA",
            46, "bold", fill=colour)
     blurb = data.blurb if data.durations else "No race in the window has power and weight."
-    if data.durations and not data.enough_riders:
-        blurb = "Too few riders with power to compare against yet."
     c.text(PAD + 24, c.y + 110, blurb, 22, fill=MUTED, max_width=INNER - 48)
     c.y += h + GAP
 
-    if data.durations:
+    if data.durations and data.ranked:
         best, worst = data.strongest, data.weakest
         _chips(c, [
-            (f"{best.label} {100 * (best.ratio - 1):+.0f}%",
-             f"strongest · #{best.rank} of {best.of}"),
-            (f"{worst.label} {100 * (worst.ratio - 1):+.0f}%",
-             f"weakest · #{worst.rank} of {worst.of}"),
+            (f"{best.label} top {best.top}%", f"strongest · #{best.rank} of {best.of} here"),
+            (f"{worst.label} top {worst.top}%", f"weakest · #{worst.rank} of {worst.of} here"),
         ])
         _style_bars(c, data.durations)
         h = 560
         c.panel(PAD, c.y, INNER, h)
-        c.label(PAD + 24, c.y + 22, "Power radar · W/kg")
+        c.label(PAD + 24, c.y + 22, "Power radar · percentile")
         _radar_legend(c, PAD + INNER - 24, c.y + 22, data, anchor_right=True)
         _radar(c, PAD + INNER / 2, c.y + 290, 180, data, label_size=22)
         c.text(PAD + INNER / 2, c.y + h - 36,
-               "Outer edge = best in the group at that duration · inner ring = lowest",
-               19, fill=MUTED, anchor="ma")
+               "Edge = first in the field · inner ring = last", 19, fill=MUTED, anchor="ma")
         c.y += h + GAP
-    _footer(c, f"{basis(days)} · against the members, not the world", "zRacing Reports")
+    _footer(c, f"{basis(days)} · {data.population:,} racers in the members' races"
+            if data.population else basis(days), "zRacing Reports")
     return c.png()
 
 
 def _rider_colour(data: Style) -> str:
     """The rider's shape on the radar: the style's colour, orange for an all-rounder
     (whose label colour is grey, which would vanish against the grid)."""
-    return ACCENT if data.label == "All-rounder" else STYLE_COLOURS[data.label]
+    return ACCENT if data.label in ("All-rounder", "Unranked") else STYLE_COLOURS[data.label]
 
 
 def _radar(c: Canvas, cx: float, cy: float, r: float, data: Style,
            label_size: int = 20) -> None:
-    """The rider over the group average, each axis as a share of the group's best."""
+    """The rider over the members' average, each axis a percentile of the race field."""
     d = data.durations
     c.radar(cx, cy, r, [x.label for x in d], [
-        ([x.spread(x.group_wkg) for x in d], BLUE),
-        ([x.spread(x.wkg) for x in d], _rider_colour(data)),
+        ([Duration.spread(x.group_pct) for x in d], BLUE),
+        ([Duration.spread(x.pct) for x in d], _rider_colour(data)),
     ], label_size=label_size)
 
 
 def _radar_legend(c: Canvas, x: float, y: float, data: Style, anchor_right: bool = False) -> None:
-    items = [(_short(data.member.display_name), _rider_colour(data)), ("Group average", BLUE)]
+    items = [(_short(data.member.display_name), _rider_colour(data)), ("Members' average", BLUE)]
     if anchor_right:
         for text, colour in reversed(items):
             w = c.width_of(text, 19, "semibold")
@@ -990,42 +990,39 @@ def _radar_panel(c: Canvas, data: Style) -> None:
     c.label(PAD + 24, c.y + 22, "Power profile")
     _radar(c, PAD + 230, c.y + 205, 108, data, label_size=18)
     x = PAD + 470
-    colour = STYLE_COLOURS[data.label]
+    width = INNER - 470 - 24
     c.text(x, c.y + 62, "STYLE", 18, "bold", fill=LABEL)
-    c.text(x, c.y + 86, data.label if data.enough_riders else "Too few riders", 34, "bold",
-           fill=colour)
+    c.text(x, c.y + 86, data.label, 34, "bold", fill=STYLE_COLOURS[data.label])
     best, worst = data.strongest, data.weakest
-    c.text(x, c.y + 142, f"Best   {best.label} {best.wkg:.1f} W/kg · #{best.rank} of {best.of}",
-           21, max_width=INNER - 470 - 24)
-    c.text(x, c.y + 174, f"Worst  {worst.label} {worst.wkg:.1f} W/kg · #{worst.rank} of {worst.of}",
-           21, fill=MUTED, max_width=INNER - 470 - 24)
+    c.text(x, c.y + 142, f"Best   {best.label} {best.wkg:.1f} W/kg · top {best.top}%",
+           21, max_width=width)
+    c.text(x, c.y + 174, f"Worst  {worst.label} {worst.wkg:.1f} W/kg · top {worst.top}%",
+           21, fill=MUTED, max_width=width)
     _radar_legend(c, x, c.y + 222, data)
-    c.text(x, c.y + h - 40, "Edge = best in the group · /style for more", 17, fill=MUTED,
-           max_width=INNER - 470 - 24)
+    c.text(x, c.y + h - 40, f"Rank in the field, {data.races} races · /style for more", 17,
+           fill=MUTED, max_width=width)
     c.y += h + GAP
 
 
 def _style_bars(c: Canvas, durations: Sequence[Duration]) -> None:
-    """Each duration as a bar either side of the group average."""
+    """Each duration's average percentile in the race field, as a bar from 0 to 100."""
     row_h = 58
     h = 74 + row_h * len(durations) + 6
     c.panel(PAD, c.y, INNER, h)
-    c.label(PAD + 24, c.y + 22, "Against the group average")
-    mid = PAD + 470
-    half = 230
-    c.draw.line((mid, c.y + 64, mid, c.y + h - 14), fill=MUTED, width=2)
+    c.label(PAD + 24, c.y + 22, "Rank in the race field · average percentile")
+    x0, length = PAD + 380, 250
     for i, d in enumerate(durations):
         y = c.y + 74 + i * row_h
         c.text(PAD + 24, y + 4, d.label, 24, "semibold", fill=MUTED)
         c.text(PAD + 110, y + 2, f"{d.wkg:.1f}", 26, "bold")
         c.text(PAD + 172, y + 6, f"W/kg · {d.watts} W", 19, fill=MUTED)
-        delta = d.ratio - 1
-        length = min(abs(delta) / 0.4, 1) * half
-        colour = GOOD if delta >= 0 else BAD
-        if length >= 2:
-            x0, x1 = (mid, mid + length) if delta >= 0 else (mid - length, mid)
-            c.draw.rounded_rectangle((x0, y + 8, x1, y + 26), radius=6, fill=colour)
-        c.text(mid + half + 30, y + 2, f"{100 * delta:+.0f}%", 26, "bold", fill=colour)
+        pct = d.pct or 0
+        colour = GOOD if pct >= 50 else ACCENT
+        c.draw.rounded_rectangle((x0, y + 8, x0 + length, y + 26), radius=6, fill=GRID)
+        if pct * length / 100 >= 12:
+            c.draw.rounded_rectangle((x0, y + 8, x0 + pct * length / 100, y + 26), radius=6,
+                                     fill=colour)
+        c.text(x0 + length + 24, y + 2, f"top {d.top}%", 26, "bold", fill=colour)
         c.text(PAD + INNER - 24, y + 4, f"#{d.rank} of {d.of}", 22, fill=MUTED, anchor="ra")
     c.y += h + GAP
 
