@@ -29,6 +29,7 @@ from zracing.models import Member, RaceDetection, RaceResult, Status, StoredResu
 from zracing.monthly import monthly_data, monthly_text, previous_month
 from zracing.providers.base import ResultsProvider
 from zracing.ratings import population
+from zracing.ratings.field import field_notes
 from zracing.ratings.moments import milestones, rivalries
 from zracing.ratings.records import new_pbs
 from zracing.ratings.window import cutoff
@@ -344,14 +345,14 @@ class Poller:
 
     async def import_field(self, days: int, budget_s: float | None = None) -> int:
         """Store the field of every stored race from the last `days` (0 is all)
-        whose field is not stored yet, or was stored before categories were,
-        then rebuild the population.
+        whose field is not stored yet, or was stored before categories and
+        places were, then rebuild the population.
 
         One ZwiftPower request per race; a re-run skips what is stored."""
         started = time.monotonic()
         start = cutoff(days) or datetime(1970, 1, 1, tzinfo=UTC)
         have = {p.race_id for p in await asyncio.to_thread(self.store.field_since, start)
-                if p.category is not None}
+                if p.category is not None and p.position is not None}
         races: dict[str, datetime | None] = {}
         for stored in await asyncio.to_thread(self.store.results_since, start):
             races.setdefault(stored.race_id, stored.result.started_at)
@@ -455,9 +456,11 @@ class Poller:
     async def _render(self, stored: StoredResult) -> Card:
         others = await asyncio.to_thread(self.store.results_for_race, stored.race_id)
         history = await asyncio.to_thread(self.store.all_results)
+        field = await asyncio.to_thread(self.store.field_for_race, stored.race_id)
         card = render_card(
             stored, others=others, pbs=new_pbs(stored, history),
             milestones=milestones(stored, history), rivalries=rivalries(stored, others, history),
+            field=field_notes(stored.result, field),
         )
         card.image_url = image_url(
             self.config, "result", version(card.as_text(), card.summary),

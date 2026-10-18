@@ -89,6 +89,9 @@ class MemoryStore:
         for power in powers:
             self._field[(power.race_id, power.zwift_id)] = power
 
+    def field_for_race(self, race_id: str) -> list[FieldPower]:
+        return [p for p in self._field.values() if p.race_id == str(race_id)]
+
     def field_since(self, since: datetime) -> list[FieldPower]:
         return [p for p in self._field.values()
                 if p.started_at is not None and p.started_at >= since]

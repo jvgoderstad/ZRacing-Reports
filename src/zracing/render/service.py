@@ -76,7 +76,8 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         stored = store.get_result(race, rider)
         if stored is None:
             raise NotFound
-        return images.race_card(stored, store.results_for_race(race), store.all_results())
+        return images.race_card(stored, store.results_for_race(race), store.all_results(),
+                                store.field_for_race(race))
 
     if kind == "group":
         results = store.results_for_race(params["race"])

@@ -332,9 +332,14 @@ class SupabaseStore:
             return
         payload = [{"race_id": p.race_id, "zwift_id": p.zwift_id,
                     "started_at": _iso(p.started_at), "weight_kg": p.weight_kg,
-                    "category": p.category,
+                    "category": p.category, "position": p.position,
                     **{name: getattr(p, name) for name in CURVE_FIELDS}} for p in powers]
         self._db.table("field_powers").upsert(payload, on_conflict="race_id,zwift_id").execute()
+
+    def field_for_race(self, race_id: str) -> list[FieldPower]:
+        rows = (self._db.table("field_powers").select("*").eq("race_id", str(race_id))
+                .execute().data) or []
+        return [self._field_power(r) for r in rows]
 
     def field_since(self, since: datetime) -> list[FieldPower]:
         rows: list[dict] = []
@@ -350,10 +355,14 @@ class SupabaseStore:
             rows.extend(page)
             if len(page) < self.PAGE:
                 break
-        return [FieldPower(race_id=str(r["race_id"]), zwift_id=int(r["zwift_id"]),
-                           started_at=_dt(r.get("started_at")), weight_kg=float(r["weight_kg"]),
-                           category=r.get("category"),
-                           **{name: r.get(name) for name in CURVE_FIELDS}) for r in rows]
+        return [self._field_power(r) for r in rows]
+
+    @staticmethod
+    def _field_power(r: dict[str, Any]) -> FieldPower:
+        return FieldPower(race_id=str(r["race_id"]), zwift_id=int(r["zwift_id"]),
+                          started_at=_dt(r.get("started_at")), weight_kg=float(r["weight_kg"]),
+                          category=r.get("category"), position=r.get("position"),
+                          **{name: r.get(name) for name in CURVE_FIELDS})
 
     # -- state --------------------------------------------------------------
 

@@ -268,6 +268,8 @@ class FieldPower:
     category: str | None = None
     """The rider's category in this race ("" for none); None on rows stored
     before categories were, which the field import fetches again."""
+    position: int | None = None
+    """Finishing place in the category."""
 
 
 @dataclass(slots=True)

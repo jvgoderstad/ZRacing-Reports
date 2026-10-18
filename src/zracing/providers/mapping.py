@@ -248,6 +248,7 @@ def field_power_from_row(
         peak_5m=as_int(row.get("w300")) or None,
         peak_20m=peak_20m,
         category=category_letter(row),
+        position=as_int(row.get("position_in_cat")) or None,
     )
 
 

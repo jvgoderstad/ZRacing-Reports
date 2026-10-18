@@ -197,3 +197,11 @@ def test_style_and_profile_with_a_population(members, race):
     store.set_state(STATE_KEY, pop.as_state())
     assert size(render("style", {"rider": "1001"}, store, 0))[0] == 1000
     assert size(render("profile", {"rider": "1001"}, store, 0))[0] == 1000
+
+
+def test_race_card_with_its_category_field(race):
+    from tests.test_field import field
+
+    stored, others = race
+    rows = [replace(p, category=stored.result.category) for p in field()]
+    assert size(images.race_card(stored, others, others, rows))[0] == 1000
