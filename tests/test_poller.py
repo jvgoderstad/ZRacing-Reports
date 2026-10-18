@@ -693,7 +693,8 @@ class FieldProvider(FakeProvider):
 
         self.field_calls.append(race_id)
         return [FieldPower(race_id, 5000 + i, started_at, 75.0, peak_5s=700 + 10 * i,
-                           peak_20m=200 + 3 * i, category="B") for i in range(self.riders)]
+                           peak_20m=200 + 3 * i, category="B", position=self.riders - i)
+                for i in range(self.riders)]
 
 
 async def test_a_new_race_stores_its_field_and_rebuilds_the_population(store, config):
@@ -737,3 +738,42 @@ async def test_import_field_fetches_rows_from_before_categories_again(store, con
     provider = FieldProvider()
     assert await Poller(provider, store, FakePublisher(), config).import_field(90) == 1
     assert provider.field_calls == ["1"]
+
+
+async def test_stored_races_get_their_route_from_the_profile_rows(store, config, members):
+    old = make_result(race_id="1", started_at=past(30), route=None, is_final=True,
+                      status=Status.FINAL)
+    store.save_result(StoredResult(result=old, member=members[0], discord_message_id=7))
+    named = replace(detection(race_id="1", started_at=past(30)), route="Croissant, France",
+                    distance_km=22.0)
+    poller, _, publisher = make_poller(store, config, detections=[named])
+    await poller.run_cycle()
+    assert store.get_result("1", 1001).result.route == "Croissant, France"
+    assert publisher.posted == []
+
+
+async def test_a_new_race_is_stored_with_its_route(store, config):
+    started = utcnow() - timedelta(hours=1)
+    named = replace(detection(started_at=started), route="Croissant, France")
+    poller, _, _ = make_poller(store, config, detections=[named],
+                               results={("4488123", 1001): make_result(started_at=started,
+                                                                       route=None)})
+    await poller.run_cycle()
+    assert store.get_result("4488123", 1001).result.route == "Croissant, France"
+
+
+async def test_each_cycle_leaves_a_heartbeat(store, config):
+    poller, _, _ = make_poller(store, config)
+    await poller.run_cycle()
+    beat = store.get_state("heartbeat")
+    assert beat["at"] and beat["errors"] == 0 and beat["posted"] == 0
+
+
+async def test_a_new_card_says_what_it_took_in_its_category(store, config):
+    started = utcnow() - timedelta(hours=1)
+    provider = FieldProvider(detections=[detection(started_at=started)],
+                             results={("4488123", 1001): make_result(started_at=started)})
+    publisher = FakePublisher()
+    await Poller(provider, store, publisher, config).run_cycle()
+    lines = publisher.posted[0].lines
+    assert any(line.strip().startswith("📊 Cat B winner") for line in lines)

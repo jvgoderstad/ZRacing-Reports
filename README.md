@@ -170,6 +170,7 @@ see what the bot would post.
 | `/standings [series]` | One series' table, or every series and its leader — start typing to pick |
 | `/race <race>` | Every member in one race, in finishing order |
 | `/recheck <race>` | Queue a re-poll of one of your races for the next cycle |
+| `/status` | Is the bot polling? When it last ran, what that cycle did, how fresh the style ranks are — only you see it |
 | `/help` | What the bot does, and every command — only you see it |
 
 `/standings`, `/race` and `/recheck` suggest matches as you type. Every card's
@@ -260,6 +261,13 @@ merges wrongly is a one-line fix.
   long history takes a while; it stops cleanly before its 3-hour limit and a
   second run continues where it left off. The full history feeds PBs,
   milestones and rivalries; the history cards still count the last 90 days.
+- **Race cards compare with the category**: what the Cat winner and top ten
+  rode for 20 minutes beside the member's own number, and a line when one of
+  the member's durations ranked near the top of the category that day ("Best 5s
+  in Cat C"). Both come from the stored field, at no extra request.
+- **Routes** come from the route id on the rider's ZwiftPower race log, named
+  through a bundled table from [zwift-data](https://github.com/andipaetzold/zwift-data)
+  (MIT). Each poll fills in stored races that have none.
 - **`/style` ranks riders against the whole field of each race**, not only
   the members: ZwiftPower's result page for a race carries every finisher's
   power curve, and the poller keeps those rows (`field_powers`) for each new

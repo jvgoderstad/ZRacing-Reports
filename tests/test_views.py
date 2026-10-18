@@ -59,3 +59,24 @@ def test_head_to_head_reads_as_a_scoreline(members):
 
 def test_head_to_head_with_no_shared_races(members):
     assert "have not raced" in views.h2h_text(head_to_head(members[0], members[1], []))
+
+
+def test_status_says_when_the_poll_is_late_stopped_or_failing():
+    from datetime import UTC, datetime, timedelta
+
+    from zracing.bot.views import status_text
+
+    now = datetime(2026, 10, 18, 12, tzinfo=UTC)
+
+    def status(minutes, **kw):
+        beat = {"at": (now - timedelta(minutes=minutes)).isoformat(), "errors": 1}
+        return status_text(heartbeat=beat, watchdog=kw.get("watchdog", {}), population=None,
+                           members=6, now=now, interval_minutes=30)
+
+    assert "🟡 Running late" in status(90)
+    assert "🔴 Stopped" in status(5 * 60)
+    assert "⚠️ 1 error" in status(10)
+    assert "failed 2 cycles running — alert sent" in status(
+        10, watchdog={"dead_cycles": 2, "alerted": True})
+    assert "⚪ No poll recorded yet" in status_text(
+        heartbeat={}, watchdog={}, population=None, members=1, now=now, interval_minutes=30)

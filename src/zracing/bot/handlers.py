@@ -215,6 +215,20 @@ class Commands:
         title = results[0].result.event_title or f"Race {race_id}"
         return _image_reply(text, url, title, event_url(race_id))
 
+    # -- /status --------------------------------------------------------------
+
+    def status(self) -> Reply:
+        from zracing.poller import HEARTBEAT_KEY, WATCHDOG_KEY
+
+        return Reply(views.status_text(
+            heartbeat=self.store.get_state(HEARTBEAT_KEY),
+            watchdog=self.store.get_state(WATCHDOG_KEY),
+            population=load_population(self.store),
+            members=len(self.store.list_members()),
+            now=utcnow(),
+            interval_minutes=self.config.poll_interval_minutes,
+        ), ephemeral=True)
+
     # -- /help ----------------------------------------------------------------
 
     def help(self) -> Reply:

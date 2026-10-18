@@ -11,9 +11,10 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from zracing.bot.cards import format_gap, group_order
-from zracing.models import Flag, HeadToHead, Member, RaceResult, Status, StoredResult
+from zracing.models import FieldPower, Flag, HeadToHead, Member, RaceResult, Status, StoredResult
 from zracing.monthly import Monthly
 from zracing.ratings.category import THRESHOLDS, Estimate, estimate
+from zracing.ratings.field import field_notes
 from zracing.ratings.form import ROLLING, Form, rolling
 from zracing.ratings.leaderboard import METRICS, Entry, top_percent
 from zracing.ratings.moments import milestones, rivalries
@@ -153,7 +154,7 @@ def _curve_points(values: dict[str, float]) -> list[tuple[float, float]]:
 
 
 def race_card(stored: StoredResult, others: Sequence[StoredResult],
-              history: Sequence[StoredResult]) -> bytes:
+              history: Sequence[StoredResult], field: Sequence[FieldPower] = ()) -> bytes:
     """One member's finish: header, event and performance panels, the power
     curve with PBs marked, and how it compares with their best."""
     result = stored.result
@@ -220,7 +221,7 @@ def race_card(stored: StoredResult, others: Sequence[StoredResult],
                 y_format=lambda v: f"{v:.0f} W")
         c.y += 380 + GAP
 
-    notes = []
+    notes = field_notes(result, field)
     beat = beat_line(result, list(others))
     if beat:
         notes.append(beat)

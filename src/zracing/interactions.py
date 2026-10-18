@@ -211,6 +211,9 @@ def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
         if name == "help":
             return _message(commands.help())
 
+        if name == "status":
+            return _message(commands.status())
+
         if name == "recheck":
             return _message(commands.request_recheck(user_id, str(_option(data, "race"))))
     except Exception:

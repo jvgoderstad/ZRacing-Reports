@@ -456,3 +456,19 @@ def test_profile_image_url_moves_when_another_members_power_does(imaged, members
     store.save_result(make_stored(members[1], race_id="7", zwift_id=1002, peak_5s=1500))
     second = dispatch(interaction("profile"), handlers)["data"]["embeds"][0]["image"]["url"]
     assert first != second
+
+
+def test_status_reads_the_last_poll_privately(commands):
+    from datetime import timedelta
+
+    from zracing.config import utcnow
+
+    handlers, store = commands
+    store.set_state("heartbeat", {"at": (utcnow() - timedelta(minutes=12)).isoformat(),
+                                  "posted": 2, "errors": 0})
+    response = dispatch(interaction("status"), handlers)
+    body = text(response)
+    assert "🟢 Polling on schedule · last poll 12 min ago" in body
+    assert "Last cycle: 2 posted" in body
+    assert "Style ranks: not built yet" in body
+    assert response["data"]["flags"] == EPHEMERAL

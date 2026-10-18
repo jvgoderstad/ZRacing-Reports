@@ -183,6 +183,7 @@ def render_card(
     pbs: list[str] | None = None,
     milestones: list[str] | None = None,
     rivalries: list[str] | None = None,
+    field: list[str] | None = None,
 ) -> Card:
     """Build the card for one member's finish."""
     result = stored.result
@@ -200,6 +201,10 @@ def render_card(
     if power:
         lines.append("")
         lines.extend(power)
+
+    if field:
+        lines.append("")
+        lines.extend(f"    📊 {line}" for line in field)
 
     if pbs:
         lines.append("")
