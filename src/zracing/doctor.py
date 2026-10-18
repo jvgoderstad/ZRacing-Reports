@@ -293,6 +293,40 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         if detection.started_at and detection.started_at > cutoff:
             age = "  ← inside the backfill window, would be carded"
         report.add("", f"  {detection.race_id:>8}  {when}  {detection.event_title[:44]}{age}")
+    _fields(report, rows[0], detections[0].race_id if detections else None)
+
+
+ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
+
+
+def _fields(report: Report, profile_row: dict, race_id: str | None) -> None:
+    """Which fields ZwiftPower sends, by name, with values only for the ones
+    that might name the course: what to read when a card is missing something."""
+    def hints(data: dict) -> str:
+        found = {k: v for k, v in data.items() if k != "data" and not isinstance(v, (dict, list))
+                 and any(h in k.lower() for h in ROUTE_HINTS)}
+        found |= {k: v[0] for k, v in data.items() if isinstance(v, list) and v
+                  and not isinstance(v[0], (dict, list))
+                  and any(h in k.lower() for h in ROUTE_HINTS)}
+        return ", ".join(f"{k}={str(v)[:40]!r}" for k, v in sorted(found.items())) or "none"
+
+    report.add("", f"  profile row fields: {', '.join(sorted(profile_row))}")
+    report.add("", f"  profile row course hints: {hints(profile_row)}")
+    if race_id is None:
+        return
+    from zracing.providers.zwiftpower import _fetch_result_payload
+
+    try:
+        payload = _fetch_result_payload(int(race_id))
+    except Exception as exc:
+        report.add(WARN, f"race {race_id} fetch failed: {_short(exc)}")
+        return
+    rows = payload.get("data") or []
+    report.add("", f"  race {race_id} top-level fields: {', '.join(sorted(payload))}")
+    report.add("", f"  race {race_id} course hints: {hints(payload)}")
+    if rows and isinstance(rows[0], dict):
+        report.add("", f"  race row fields: {', '.join(sorted(rows[0]))}")
+        report.add("", f"  race row course hints: {hints(rows[0])}")
 
 
 def _short(exc: object) -> str:

@@ -117,3 +117,17 @@ def test_recent_races_are_listed_newest_first(monkeypatch):
     _, text = run(Config(zwiftpower_username="u", zwiftpower_password="p"), zwift_id=1)
     listed = text.split("most recent:")[1]
     assert listed.index("Newest") < listed.index("Middle") < listed.index("Oldest")
+
+
+def test_field_names_and_course_hints_are_reported(monkeypatch):
+    """When a card is missing something, doctor shows where ZwiftPower keeps it."""
+    from zracing.providers import zwiftpower
+
+    rows = [{"zid": "5736550", "event_date": 1792000000, "event_title": "Race", "zwid": 1}]
+    monkeypatch.setattr(zwiftpower, "_fetch_profile", lambda zwift_id: {"data": rows})
+    monkeypatch.setattr(zwiftpower, "_fetch_result_payload", lambda race_id: {
+        "data": [{"zwid": 1, "w5": [900, 0]}], "route_name": "Volcano Circuit"})
+    _, text = run(Config(zwiftpower_username="u", zwiftpower_password="p"), zwift_id=1)
+    assert "profile row fields: event_date, event_title, zid, zwid" in text
+    assert "race 5736550 course hints: route_name='Volcano Circuit'" in text
+    assert "race row fields: w5, zwid" in text
