@@ -759,3 +759,10 @@ async def test_a_new_race_is_stored_with_its_route(store, config):
                                                                        route=None)})
     await poller.run_cycle()
     assert store.get_result("4488123", 1001).result.route == "Croissant, France"
+
+
+async def test_each_cycle_leaves_a_heartbeat(store, config):
+    poller, _, _ = make_poller(store, config)
+    await poller.run_cycle()
+    beat = store.get_state("heartbeat")
+    assert beat["at"] and beat["errors"] == 0 and beat["posted"] == 0

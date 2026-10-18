@@ -164,6 +164,7 @@ COMMANDS: list[dict[str, Any]] = [
             }
         ],
     },
+    {"name": "status", "description": "Is the bot polling? When it last ran, and how it went"},
     {"name": "help", "description": "What this bot does, and its commands"},
 ]
 

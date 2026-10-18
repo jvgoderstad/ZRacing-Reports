@@ -7,10 +7,13 @@ wants.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from zracing.bot.cards import event_url, format_gap, group_lines, group_order
 from zracing.models import HeadToHead, Status, StoredResult
 from zracing.ratings.form import Form
 from zracing.ratings.leaderboard import METRICS, Entry
+from zracing.ratings.population import Population
 from zracing.ratings.records import POWER_METRICS, Records
 from zracing.ratings.standings import ProfileSummary, Standing
 from zracing.ratings.style import Style
@@ -198,4 +201,53 @@ def style_text(data: Style) -> str:
              f"(#{worst.rank} of {worst.of} here)",
              f"Ranked against the whole field in {data.races} races "
              f"({data.population:,} racers across the members' races)."]
+    return "\n".join(lines)
+
+
+def ago(when: datetime, now: datetime) -> str:
+    minutes = max(0, int((now - when).total_seconds() // 60))
+    if minutes < 1:
+        return "just now"
+    if minutes < 90:
+        return f"{minutes} min ago"
+    if minutes < 48 * 60:
+        return f"{minutes // 60} h ago"
+    return f"{minutes // (24 * 60)} days ago"
+
+
+def status_text(*, heartbeat: dict, watchdog: dict, population: Population | None,
+                members: int, now: datetime, interval_minutes: int) -> str:
+    """/status: is the poll running, how did the last cycle go, how fresh is the rest."""
+    lines = ["**Bot status**"]
+    at = heartbeat.get("at")
+    if not at:
+        lines.append("⚪ No poll recorded yet — the first one after this update will show here.")
+    else:
+        last = datetime.fromisoformat(at)
+        minutes = (now - last).total_seconds() / 60
+        if minutes <= interval_minutes * 1.5:
+            state = "🟢 Polling on schedule"
+        elif minutes <= 3.5 * 60:
+            state = "🟡 Running late — the 3-hourly GitHub schedule backs up the timer"
+        else:
+            state = "🔴 Stopped — check GitHub → Actions → poll"
+        lines.append(f"{state} · last poll {ago(last, now)}")
+        did = [f"{heartbeat.get(k, 0)} {label}" for k, label in
+               (("detections", "new"), ("posted", "posted"), ("edited", "edited"),
+                ("imported", "imported")) if heartbeat.get(k)]
+        errors = int(heartbeat.get("errors") or 0)
+        lines.append("Last cycle: " + (", ".join(did) if did else "nothing new")
+                     + (f" · ⚠️ {errors} error{'s' if errors != 1 else ''}" if errors else ""))
+    dead = int(watchdog.get("dead_cycles") or 0)
+    if dead:
+        lines.append(f"⚠️ ZwiftPower has failed {dead} cycle{'s' if dead != 1 else ''} running"
+                     + (" — alert sent" if watchdog.get("alerted") else ""))
+    if population and population.computed_at:
+        built = datetime.fromisoformat(population.computed_at)
+        lines.append(f"Style ranks: built {ago(built, now)} from {population.races} races, "
+                     f"{population.riders:,} racers")
+    else:
+        lines.append("Style ranks: not built yet")
+    lines.append(f"{members} linked member{'s' if members != 1 else ''} · "
+                 f"polls every {interval_minutes} min")
     return "\n".join(lines)

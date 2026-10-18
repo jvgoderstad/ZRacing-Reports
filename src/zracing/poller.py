@@ -41,6 +41,8 @@ log = logging.getLogger(__name__)
 WATCHDOG_KEY = "watchdog"
 DIGEST_KEY = "digest"
 MONTHLY_KEY = "monthly"
+HEARTBEAT_KEY = "heartbeat"
+"""When the last cycle ran and what it did: what /status reads."""
 POPULATION_MAX_AGE = timedelta(hours=12)
 """Rebuild the population at least this often, so the window keeps sliding."""
 
@@ -115,6 +117,7 @@ class Poller:
         await self._digest(members)
         await self._monthly(members)
         await self.rebuild_population()
+        await self._heartbeat(report)
         log.info(
             "cycle: %d detections, %d posted, %d rechecked, %d edited, %d final, "
             "%d group, %d imported, %d errors",
@@ -552,6 +555,18 @@ class Poller:
             await asyncio.to_thread(self.store.set_state, MONTHLY_KEY, {"month": month})
         except Exception:
             log.exception("monthly awards failed")
+
+    # -- heartbeat ------------------------------------------------------------
+
+    async def _heartbeat(self, report: CycleReport) -> None:
+        try:
+            await asyncio.to_thread(self.store.set_state, HEARTBEAT_KEY, {
+                "at": utcnow().isoformat(), "detections": report.detections,
+                "posted": report.posted, "edited": report.edited,
+                "imported": report.imported, "errors": report.errors,
+            })
+        except Exception:
+            log.exception("heartbeat failed")
 
     # -- watchdog -------------------------------------------------------------
 
