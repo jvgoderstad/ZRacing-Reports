@@ -62,3 +62,27 @@ def test_standings_and_records_mark_mixed_categories():
     table = standings([member], history)
     assert table[0].best_category == "C"
     assert not mixed_categories(table)  # one rider, one best: nothing to tell apart
+
+
+def test_group_rides_count_for_nothing():
+    from zracing.digest import digest_data
+    from zracing.ratings.moments import milestones
+    from zracing.ratings.records import records
+    from zracing.ratings.standings import beat_line, head_to_head, standings
+
+    a, b = Member(1, 1001, "jorgen"), Member(2, 1002, "sondre")
+    race = make_stored(a, race_id="1", position_cat=4)
+    ride_a = make_stored(a, race_id="2", position_cat=1, race_type="Group ride")
+    ride_b = make_stored(b, race_id="2", zwift_id=1002, position_cat=2,
+                         race_type="Group ride", finish_time_s=4000.0)
+    history = [race, ride_a, ride_b]
+
+    record = records(a, history)
+    assert (record.races, record.wins) == (1, 0)
+    assert standings([a], history)[0].races == 1
+    assert head_to_head(a, b, history).shared == []
+    assert beat_line(ride_a.result, [ride_b]) is None
+    assert milestones(ride_a, history) == []
+    digest = digest_data([a, b], history, RACE_START + timedelta(days=2))
+    assert [(r.name, r.races) for r in digest.rows] == [("jorgen", 1)]
+    assert digest.wins == []

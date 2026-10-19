@@ -31,7 +31,7 @@ from zracing.providers.base import ResultsProvider
 from zracing.ratings import population
 from zracing.ratings.field import field_notes
 from zracing.ratings.moments import milestones, rivalries
-from zracing.ratings.records import new_pbs
+from zracing.ratings.records import is_race, new_pbs
 from zracing.ratings.window import cutoff
 from zracing.render.service import image_url, version
 from zracing.revision import apply_revision, is_due
@@ -224,7 +224,8 @@ class Poller:
             log.info("race %s has no row for %s yet", detection.race_id, member.display_name)
             return None
         result = _with_detection_metadata(result, detection)
-        await self._save_field(result.race_id, result.started_at)
+        if is_race(result):
+            await self._save_field(result.race_id, result.started_at)
         if imported:
             # Days old: ZwiftPower's review is long over, so never re-check it.
             status = Status.FINAL if result.status is Status.PROVISIONAL else result.status
@@ -337,7 +338,11 @@ class Poller:
             if not (force or self._field_saved or stale):
                 return None
             start = cutoff(self.config.stats_window_days) or datetime(1970, 1, 1, tzinfo=UTC)
-            powers = await asyncio.to_thread(self.store.field_since, start)
+            # Group rides are not races: their field ranks nothing.
+            rides = {s.race_id for s in await asyncio.to_thread(self.store.results_since, start)
+                     if not is_race(s.result)}
+            powers = [p for p in await asyncio.to_thread(self.store.field_since, start)
+                      if p.race_id not in rides]
             members = await asyncio.to_thread(self.store.list_members)
             built = population.build(powers, [m.zwift_id for m in members], utcnow().isoformat())
             await asyncio.to_thread(self.store.set_state, population.STATE_KEY, built.as_state())
@@ -358,7 +363,8 @@ class Poller:
                 if p.category is not None and p.position is not None}
         races: dict[str, datetime | None] = {}
         for stored in await asyncio.to_thread(self.store.results_since, start):
-            races.setdefault(stored.race_id, stored.result.started_at)
+            if is_race(stored.result):
+                races.setdefault(stored.race_id, stored.result.started_at)
         stored_count = 0
         for race_id, started_at in races.items():
             if race_id in have:

@@ -787,3 +787,25 @@ async def test_stored_races_get_their_race_type_too(store, config, members):
     await poller.run_cycle()
     result = store.get_result("1", 1001).result
     assert result.race_type == "Time trial" and result.route == "Watopia Figure 8"
+
+
+async def test_a_group_ride_stores_no_field_and_ranks_nothing(store, config):
+    started = utcnow() - timedelta(hours=1)
+    ride = replace(detection(started_at=started), race_type="Group ride")
+    provider = FieldProvider(detections=[ride],
+                             results={("4488123", 1001): make_result(started_at=started)})
+    await Poller(provider, store, FakePublisher(), config).run_cycle()
+    assert provider.field_calls == []
+    assert store.get_result("4488123", 1001).result.race_type == "Group ride"
+
+
+async def test_field_rows_already_stored_for_a_group_ride_are_left_out(store, config, members):
+    from zracing.models import FieldPower
+
+    ride = make_result(race_id="9", started_at=past(3), race_type="Group ride")
+    store.save_result(StoredResult(result=ride, member=members[0]))
+    store.save_field([FieldPower("9", 5000 + i, past(3), 75.0, peak_20m=250, category="B",
+                                 position=i + 1) for i in range(30)])
+    built = await Poller(FieldProvider(), store, FakePublisher(), config).rebuild_population(
+        force=True)
+    assert built.riders == 0 and built.races == 0
