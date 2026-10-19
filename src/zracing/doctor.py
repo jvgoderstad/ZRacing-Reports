@@ -295,6 +295,8 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         report.add("", f"  {detection.race_id:>8}  {when}  {detection.event_title[:44]}{age}")
     _fields(report, rows[0], detections[0].race_id if detections else None)
     _formats(report, rows)
+    if detections:
+        _segments(report, detections[0].race_id)
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
@@ -328,6 +330,44 @@ def _fields(report: Report, profile_row: dict, race_id: str | None) -> None:
     if rows and isinstance(rows[0], dict):
         report.add("", f"  race row fields: {', '.join(sorted(rows[0]))}")
         report.add("", f"  race row course hints: {hints(rows[0])}")
+
+
+def _segments(report: Report, race_id: str) -> None:
+    """The shape of a race's segment data (KOMs and sprints): its sprint
+    results and the named primes, keys and a sample, never a whole payload."""
+    from zracing.providers.zwiftpower import _fetch_json
+
+    urls = {
+        "sprints": f"https://zwiftpower.com/api3.php?do=event_sprints&zid={race_id}",
+        "primes": f"https://zwiftpower.com/cache3/primes/{race_id}.json",
+    }
+    for label, url in urls.items():
+        try:
+            payload = _fetch_json(url)
+        except Exception as exc:
+            report.add(WARN, f"{label} for race {race_id}: {_short(exc)}")
+            continue
+        report.add("", f"  {label} top-level: {_sketch(payload)[:400]}")
+
+
+PRIVATE = {"name", "tname", "age", "weight", "height", "w"}
+"""Rider details a payload sketch never prints."""
+
+
+def _sketch(value: object, depth: int = 0) -> str:
+    """A payload's shape: dict keys (a few), list lengths, sample leaves."""
+    if isinstance(value, dict):
+        if depth >= 4:
+            return "{…}"
+        items = list(value.items())
+        shown = ", ".join(f"{k}: {'…' if k in PRIVATE else _sketch(v, depth + 1)}"
+                          for k, v in items[:6])
+        return "{" + shown + (f", … +{len(items) - 6}" if len(items) > 6 else "") + "}"
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        return f"[{len(value)}× {_sketch(value[0], depth + 1)}]"
+    return repr(value)[:30]
 
 
 def _formats(report: Report, rows: list[dict]) -> None:
