@@ -821,3 +821,63 @@ async def test_field_rows_already_stored_for_a_group_ride_are_left_out(store, co
     built = await Poller(FieldProvider(), store, FakePublisher(), config).rebuild_population(
         force=True)
     assert built.riders == 0 and built.races == 0
+
+
+class SegmentProvider(FakeProvider):
+    """A provider with segment times and names."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.effort_calls: list[str] = []
+        self.name_calls: list[tuple[str, str]] = []
+
+    def fetch_efforts(self, race_id, started_at, title, zwift_ids):
+        from zracing.models import SegmentEffort
+
+        self.effort_calls.append(race_id)
+        return [SegmentEffort(race_id, z, 38, 255.0 + i, started_at=started_at,
+                              event_title=title) for i, z in enumerate(sorted(zwift_ids))]
+
+    def fetch_segment_names(self, race_id, category="A"):
+        self.name_calls.append((race_id, category))
+        return {38: "Titans Grove Forward"}
+
+
+async def test_a_new_event_stores_segment_times_and_names_a_segment_once(store, config):
+    started = utcnow() - timedelta(hours=1)
+    provider = SegmentProvider(detections=[detection(started_at=started)],
+                               results={("4488123", 1001): make_result(started_at=started)})
+    await Poller(provider, store, FakePublisher(), config).run_cycle()
+    assert provider.effort_calls == ["4488123"]
+    assert store.segments()[38].name == "Titans Grove Forward"
+    assert store.segments()[38].kind == "KOM"
+    assert {e.zwift_id for e in store.efforts(race_id="4488123")} == {1001, 1002}
+
+    # A second event on the same segment needs no name lookup.
+    again = SegmentProvider()
+    poller = Poller(again, store, FakePublisher(), config)
+    await poller._save_segments(make_result(race_id="77", started_at=started))
+    assert again.effort_calls == ["77"] and again.name_calls == []
+
+
+async def test_group_rides_count_for_segments_and_the_import_skips_done_events(
+        store, config, members):
+    ride = make_result(race_id="1", started_at=past(3), race_type="Group ride")
+    race = make_result(race_id="2", started_at=past(2))
+    for result in (ride, race):
+        store.save_result(StoredResult(result=result, member=members[0]))
+    provider = SegmentProvider()
+    assert await Poller(provider, store, FakePublisher(), config).import_segments(0) == 4
+    assert sorted(provider.effort_calls) == ["1", "2"]
+    rerun = SegmentProvider()
+    assert await Poller(rerun, store, FakePublisher(), config).import_segments(0) == 0
+    assert rerun.effort_calls == []
+
+
+async def test_the_segment_import_reclassifies_stored_segments(store, config):
+    from zracing.models import Segment
+
+    store.save_segments([Segment(5, "The Clyde Kicker", "Sprint"),
+                         Segment(6, "Champs-Élysées Lap", "KOM")])
+    await Poller(SegmentProvider(), store, FakePublisher(), config).import_segments(0)
+    assert store.segments()[5].kind == "KOM" and store.segments()[6].kind == ""

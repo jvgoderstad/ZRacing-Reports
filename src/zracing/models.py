@@ -253,6 +253,30 @@ CURVE_FIELDS = ("peak_5s", "peak_15s", "peak_30s", "peak_1m", "peak_2m", "peak_5
 
 
 @dataclass(frozen=True, slots=True)
+class Segment:
+    """A Zwift segment: ZwiftPower's sprint id, the same in every event."""
+
+    id: int
+    name: str
+    kind: str = ""
+    """"KOM", "Sprint", or "" when neither (see segments.py)."""
+
+
+@dataclass(frozen=True, slots=True)
+class SegmentEffort:
+    """One member's time on one segment in one event (race or group ride)."""
+
+    race_id: str
+    zwift_id: int
+    segment_id: int
+    seconds: float
+    watts: int | None = None
+    wkg: float | None = None
+    started_at: datetime | None = None
+    event_title: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class FieldPower:
     """One rider's power curve in one race: anyone in the field, member or not.
 

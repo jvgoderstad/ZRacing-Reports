@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from zracing.config import utcnow
-from zracing.models import FieldPower, Member, StoredResult
+from zracing.models import FieldPower, Member, Segment, SegmentEffort, StoredResult
 
 
 class MemoryStore:
@@ -20,6 +20,8 @@ class MemoryStore:
         self._results: dict[tuple[str, int], StoredResult] = {}
         self._state: dict[str, dict[str, Any]] = {}
         self._field: dict[tuple[str, int], FieldPower] = {}
+        self._efforts: dict[tuple[str, int, int], SegmentEffort] = {}
+        self._segments: dict[int, Segment] = {}
 
     # -- members --------------------------------------------------------------
 
@@ -93,6 +95,26 @@ class MemoryStore:
     def save_field(self, powers: list[FieldPower]) -> None:
         for power in powers:
             self._field[(power.race_id, power.zwift_id)] = power
+
+    def save_efforts(self, efforts: list[SegmentEffort]) -> None:
+        for e in efforts:
+            self._efforts[(e.race_id, e.zwift_id, e.segment_id)] = e
+
+    def efforts(self, *, segment_ids: list[int] | None = None,
+                race_id: str | None = None) -> list[SegmentEffort]:
+        return [e for e in self._efforts.values()
+                if (segment_ids is None or e.segment_id in segment_ids)
+                and (race_id is None or e.race_id == str(race_id))]
+
+    def effort_race_ids(self) -> set[str]:
+        return {e.race_id for e in self._efforts.values()}
+
+    def segments(self) -> dict[int, Segment]:
+        return dict(self._segments)
+
+    def save_segments(self, segments: list[Segment]) -> None:
+        for s in segments:
+            self._segments[s.id] = s
 
     def field_for_race(self, race_id: str) -> list[FieldPower]:
         return [p for p in self._field.values() if p.race_id == str(race_id)]

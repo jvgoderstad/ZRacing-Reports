@@ -22,7 +22,7 @@ from zracing.config import Config
 from zracing.storage.base import Store
 
 KINDS = ("result", "group", "profile", "records", "h2h", "standings", "series", "digest",
-         "leaderboard", "form", "monthly", "style", "ping")
+         "leaderboard", "form", "monthly", "style", "segment", "ping")
 
 
 @lru_cache(maxsize=1)
@@ -76,8 +76,10 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         stored = store.get_result(race, rider)
         if stored is None:
             raise NotFound
+        from zracing.ratings.segments import segment_lines
+
         return images.race_card(stored, store.results_for_race(race), store.all_results(),
-                                store.field_for_race(race))
+                                store.field_for_race(race), segment_lines(store, stored))
 
     if kind == "group":
         results = store.results_for_race(params["race"])
@@ -139,6 +141,16 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         history = windowed(store, window_days)
         return images.style_card(style(member, store.list_members(), history, load(store)),
                                  days=window_days)
+
+    if kind == "segment":
+        from zracing.ratings.segments import board
+
+        sid = int(params["id"])
+        segment = store.segments().get(sid)
+        if segment is None:
+            raise NotFound
+        return images.segment_card(segment, board(sid, store.efforts(segment_ids=[sid]),
+                                                  store.list_members()))
 
     if kind == "monthly":
         from zracing.monthly import monthly_data

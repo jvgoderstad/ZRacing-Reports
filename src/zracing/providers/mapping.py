@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from zracing import labels, routes
-from zracing.models import FieldPower, Flag, RaceDetection, RaceResult, Status
+from zracing.models import FieldPower, Flag, RaceDetection, RaceResult, SegmentEffort, Status
 
 # Review markers, in the order they should be reported. `flag` is deliberately
 # absent: in ZwiftPower's results payload that key is the rider's nationality,
@@ -252,6 +252,41 @@ def field_power_from_row(
         category=category_letter(row),
         position=as_int(row.get("position_in_cat")) or None,
     )
+
+
+def efforts_from_sprint_rows(
+    rows: list[dict[str, Any]], *, race_id: str, started_at: datetime | None,
+    title: str, zwift_ids: set[int],
+) -> list[SegmentEffort]:
+    """The members' segment times in one event. ZwiftPower's sprint results
+    key each rider's `msec`, `watts` and `wkg` by segment id; `msec` holds
+    seconds, whatever its name says."""
+    efforts = []
+    for row in rows:
+        zwift_id = as_int(row.get("zwid"))
+        if zwift_id not in zwift_ids:
+            continue
+        watts, wkg = row.get("watts") or {}, row.get("wkg") or {}
+        for key, seconds in (row.get("msec") or {}).items():
+            segment_id, time = as_int(key), as_float(seconds)
+            if not segment_id or not time or time <= 0:
+                continue
+            efforts.append(SegmentEffort(
+                race_id=race_id, zwift_id=zwift_id, segment_id=segment_id, seconds=time,
+                watts=as_int(watts.get(key)) or None, wkg=as_float(wkg.get(key)) or None,
+                started_at=started_at, event_title=title,
+            ))
+    return efforts
+
+
+def segment_names(payload: dict[str, Any]) -> dict[int, str]:
+    """Segment id to name, from one category's primes: each segment is listed
+    once per lap, under the same id and name."""
+    names = {}
+    for seg in payload.get("data") or []:
+        if isinstance(seg, dict) and (sid := as_int(seg.get("sprint_id"))) and seg.get("name"):
+            names[sid] = str(seg["name"]).strip()
+    return names
 
 
 def find_rider_row(rows: list[dict[str, Any]], zwift_id: int) -> dict[str, Any] | None:

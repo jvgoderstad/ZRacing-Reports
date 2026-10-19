@@ -187,6 +187,7 @@ def render_card(
     milestones: list[str] | None = None,
     rivalries: list[str] | None = None,
     field: list[str] | None = None,
+    segments: list[str] | None = None,
 ) -> Card:
     """Build the card for one member's finish."""
     result = stored.result
@@ -212,6 +213,11 @@ def render_card(
     if pbs:
         lines.append("")
         lines.append("    🔥 PB  " + "  ·  ".join(pbs))
+
+    if segments:
+        lines.append("")
+        lines.extend(f"    {line if line.startswith('👑') else '⛰️ ' + line}"
+                     for line in segments)
 
     if milestones:
         lines.append("")

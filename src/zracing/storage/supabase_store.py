@@ -15,7 +15,17 @@ from datetime import datetime
 from typing import Any
 
 from zracing.config import utcnow
-from zracing.models import CURVE_FIELDS, FieldPower, Flag, Member, RaceResult, Status, StoredResult
+from zracing.models import (
+    CURVE_FIELDS,
+    FieldPower,
+    Flag,
+    Member,
+    RaceResult,
+    Segment,
+    SegmentEffort,
+    Status,
+    StoredResult,
+)
 
 log = logging.getLogger(__name__)
 
@@ -345,6 +355,60 @@ class SupabaseStore:
                     "category": p.category, "position": p.position,
                     **{name: getattr(p, name) for name in CURVE_FIELDS}} for p in powers]
         self._db.table("field_powers").upsert(payload, on_conflict="race_id,zwift_id").execute()
+
+    # -- segments -------------------------------------------------------------
+
+    def save_efforts(self, efforts: list[SegmentEffort]) -> None:
+        if not efforts:
+            return
+        payload = [{"race_id": e.race_id, "zwift_id": e.zwift_id, "segment_id": e.segment_id,
+                    "seconds": e.seconds, "watts": e.watts, "wkg": e.wkg,
+                    "started_at": _iso(e.started_at), "event_title": e.event_title}
+                   for e in efforts]
+        self._db.table("segment_efforts").upsert(
+            payload, on_conflict="race_id,zwift_id,segment_id").execute()
+
+    def efforts(self, *, segment_ids: list[int] | None = None,
+                race_id: str | None = None) -> list[SegmentEffort]:
+        rows: list[dict] = []
+        while True:
+            query = self._db.table("segment_efforts").select("*")
+            if segment_ids is not None:
+                query = query.in_("segment_id", segment_ids)
+            if race_id is not None:
+                query = query.eq("race_id", str(race_id))
+            page = (query.order("race_id").order("zwift_id").order("segment_id")
+                    .range(len(rows), len(rows) + self.PAGE - 1).execute().data) or []
+            rows.extend(page)
+            if len(page) < self.PAGE:
+                break
+        return [SegmentEffort(race_id=str(r["race_id"]), zwift_id=int(r["zwift_id"]),
+                              segment_id=int(r["segment_id"]), seconds=float(r["seconds"]),
+                              watts=r.get("watts"),
+                              wkg=float(r["wkg"]) if r.get("wkg") is not None else None,
+                              started_at=_dt(r.get("started_at")),
+                              event_title=r.get("event_title") or "") for r in rows]
+
+    def effort_race_ids(self) -> set[str]:
+        ids: list[str] = []
+        while True:
+            page = (self._db.table("segment_efforts").select("race_id").order("race_id")
+                    .range(len(ids), len(ids) + self.PAGE - 1).execute().data) or []
+            ids.extend(str(r["race_id"]) for r in page)
+            if len(page) < self.PAGE:
+                break
+        return set(ids)
+
+    def segments(self) -> dict[int, Segment]:
+        rows = self._db.table("segments").select("*").execute().data or []
+        return {int(r["id"]): Segment(int(r["id"]), r["name"], r.get("kind") or "")
+                for r in rows}
+
+    def save_segments(self, segments: list[Segment]) -> None:
+        if segments:
+            self._db.table("segments").upsert(
+                [{"id": s.id, "name": s.name, "kind": s.kind} for s in segments],
+                on_conflict="id").execute()
 
     def field_for_race(self, race_id: str) -> list[FieldPower]:
         rows = (self._db.table("field_powers").select("*").eq("race_id", str(race_id))

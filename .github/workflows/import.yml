@@ -16,9 +16,9 @@ on:
         required: false
         default: "0"
       what:
-        description: "history = members' past races; field = everyone's power in stored races"
+        description: "history = members' past races; field = everyone's power in stored races; segments = members' KOM and sprint times"
         type: choice
-        options: [history, field]
+        options: [history, field, segments]
         default: history
 
 # Shares the poller's lane: an import and a poll cycle never run at once.

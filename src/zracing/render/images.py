@@ -12,7 +12,16 @@ from datetime import datetime
 
 from zracing import labels
 from zracing.bot.cards import format_gap, group_order
-from zracing.models import FieldPower, Flag, HeadToHead, Member, RaceResult, Status, StoredResult
+from zracing.models import (
+    FieldPower,
+    Flag,
+    HeadToHead,
+    Member,
+    RaceResult,
+    Segment,
+    Status,
+    StoredResult,
+)
 from zracing.monthly import Monthly
 from zracing.ratings.category import THRESHOLDS, Estimate, estimate
 from zracing.ratings.field import field_notes
@@ -32,6 +41,8 @@ from zracing.ratings.records import (
     power_counts,
     race_wkg,
 )
+from zracing.ratings.segments import Row as SegmentRow
+from zracing.ratings.segments import clock
 from zracing.ratings.standings import Standing, beat_line, mixed_categories
 from zracing.ratings.style import Duration, Style, members_in, style
 from zracing.ratings.window import basis
@@ -156,7 +167,8 @@ def _curve_points(values: dict[str, float]) -> list[tuple[float, float]]:
 
 
 def race_card(stored: StoredResult, others: Sequence[StoredResult],
-              history: Sequence[StoredResult], field: Sequence[FieldPower] = ()) -> bytes:
+              history: Sequence[StoredResult], field: Sequence[FieldPower] = (),
+              segments: Sequence[str] = ()) -> bytes:
     """One member's finish: header, event and performance panels, the power
     curve with PBs marked, and how it compares with their best."""
     result = stored.result
@@ -224,7 +236,8 @@ def race_card(stored: StoredResult, others: Sequence[StoredResult],
                 y_format=lambda v: f"{v:.0f} W")
         c.y += 380 + GAP
 
-    notes = field_notes(result, field)
+    # The card's font has no emoji: the crown stays in the text card only.
+    notes = [*field_notes(result, field), *(line.removeprefix("👑 ") for line in segments)]
     beat = beat_line(result, list(others))
     if beat:
         notes.append(beat)
@@ -850,6 +863,49 @@ def leaderboard_card(key: str, entries: Sequence[Entry], days: int = 90) -> byte
                anchor="ma")
     c.y += h + GAP
     _footer(c, basis(days), "zRacing Reports")
+    return c.png()
+
+
+# -- segments ---------------------------------------------------------------------
+
+
+def segment_card(segment: Segment, rows: Sequence[SegmentRow]) -> bytes:
+    """One KOM or sprint: every member's fastest time on it, all time."""
+    c = Canvas()
+    kind = segment.kind or "Segment"
+    _header(c, segment.name,
+            f"{kind} · {len(rows)} rider{'s' if len(rows) != 1 else ''} · all time",
+            "zRacing Reports · segments")
+    row_h = 86
+    h = 40 + row_h * max(1, len(rows))
+    c.panel(PAD, c.y, INNER, h)
+    best = rows[0].effort.seconds if rows else 0
+    for i, row in enumerate(rows, start=1):
+        e = row.effort
+        y = c.y + 26 + (i - 1) * row_h
+        if i > 1:
+            c.draw.line((PAD + 24, y - 12, PAD + INNER - 24, y - 12), fill=GRID, width=1)
+        badge = podium_colour(i)
+        if badge:
+            c.dot(PAD + 46, y + 22, 21, badge)
+        c.text(PAD + 46, y + 22, str(i), 24, "bold", fill="#1b1a20" if badge else MUTED,
+               anchor="mm")
+        c.text(PAD + 90, y, row.member.display_name, 28, "semibold", max_width=470)
+        when = _when(e.started_at, "%-d %b %Y")
+        c.text(PAD + 90, y + 40, " · ".join(b for b in (when, e.event_title) if b and b != "—"),
+               19, fill=MUTED, max_width=470)
+        c.text(PAD + INNER - 24, y, clock(e.seconds), 32, "bold", fill=badge or TEXT,
+               anchor="ra")
+        power = " · ".join(b for b in (f"{e.wkg:.1f} W/kg" if e.wkg else "",
+                                       f"{e.watts} W" if e.watts else "") if b)
+        gap = f"+{e.seconds - best:.1f}s" if i > 1 else ""
+        c.text(PAD + INNER - 24, y + 42, " · ".join(b for b in (gap, power) if b), 19,
+               fill=MUTED, anchor="ra")
+    if not rows:
+        c.text(PAD + INNER / 2, c.y + 50, "No member has a time here yet", 26, fill=MUTED,
+               anchor="ma")
+    c.y += h + GAP
+    _footer(c, "Races and group rides · times from ZwiftPower", "zRacing Reports")
     return c.png()
 
 

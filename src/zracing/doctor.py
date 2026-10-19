@@ -26,7 +26,8 @@ import httpx
 
 from zracing.config import Config, utcnow
 
-TABLES = ("members", "races", "results", "poller_state", "field_powers")
+TABLES = ("members", "races", "results", "poller_state", "field_powers", "segments",
+          "segment_efforts")
 
 OK, WARN, FAIL, SKIP = "OK", "WARN", "FAIL", "SKIP"
 
@@ -295,6 +296,10 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         report.add("", f"  {detection.race_id:>8}  {when}  {detection.event_title[:44]}{age}")
     _fields(report, rows[0], detections[0].race_id if detections else None)
     _formats(report, rows)
+    for kind in ("", "Group ride"):
+        latest = next((d for d in detections if (d.race_type or "") == kind), None)
+        if latest:
+            _segments(report, latest.race_id, kind or "race")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
@@ -328,6 +333,56 @@ def _fields(report: Report, profile_row: dict, race_id: str | None) -> None:
     if rows and isinstance(rows[0], dict):
         report.add("", f"  race row fields: {', '.join(sorted(rows[0]))}")
         report.add("", f"  race row course hints: {hints(rows[0])}")
+
+
+def _segments(report: Report, race_id: str, kind: str) -> None:
+    """The shape of an event's segment data (KOMs and sprints): a sample
+    rider's segment fields and the named primes, never a whole payload."""
+    from zracing.providers.zwiftpower import _fetch_json
+
+    api = "https://zwiftpower.com/api3.php?do="
+    try:
+        rows = _fetch_json(f"{api}event_sprints&zid={race_id}").get("data") or []
+    except Exception as exc:
+        report.add(WARN, f"sprints for {kind} {race_id}: {_short(exc)}")
+        rows = []
+    report.add("", f"  {kind} {race_id} sprints: {len(rows)} riders")
+    if rows and isinstance(rows[0], dict):
+        row = rows[0]
+        report.add("", f"  sprint row fields: {', '.join(sorted(row))}")
+        for key in ("msec", "watts", "wkg"):
+            report.add("", f"  sprint row {key}: {_sketch(row.get(key))[:300]}")
+    category = str(rows[0].get("category") or "A") if rows else "A"
+    for prime_type in ("msec", "elapsed"):
+        url = f"{api}event_primes&zid={race_id}&category={category}&prime_type={prime_type}"
+        try:
+            payload = _fetch_json(url)
+        except Exception as exc:
+            report.add(WARN, f"primes {prime_type} for {kind} {race_id}: {_short(exc)}")
+            continue
+        segments = [(seg.get("sprint_id"), seg.get("lap"), seg.get("name"))
+                     for seg in payload.get("data") or [] if isinstance(seg, dict)]
+        report.add("", f"  primes {category}/{prime_type}: {segments}"[:600])
+
+
+PRIVATE = {"name", "tname", "age", "weight", "height", "w"}
+"""Rider details a payload sketch never prints."""
+
+
+def _sketch(value: object, depth: int = 0) -> str:
+    """A payload's shape: dict keys (a few), list lengths, sample leaves."""
+    if isinstance(value, dict):
+        if depth >= 4:
+            return "{…}"
+        items = list(value.items())
+        shown = ", ".join(f"{k}: {'…' if k in PRIVATE else _sketch(v, depth + 1)}"
+                          for k, v in items[:6])
+        return "{" + shown + (f", … +{len(items) - 6}" if len(items) > 6 else "") + "}"
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        return f"[{len(value)}× {_sketch(value[0], depth + 1)}]"
+    return repr(value)[:30]
 
 
 def _formats(report: Report, rows: list[dict]) -> None:

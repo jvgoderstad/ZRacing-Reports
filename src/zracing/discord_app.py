@@ -164,6 +164,19 @@ COMMANDS: list[dict[str, Any]] = [
             }
         ],
     },
+    {
+        "name": "segments",
+        "description": "KOM and sprint boards: the members' fastest times on a segment",
+        "options": [
+            {
+                "name": "segment",
+                "description": "Start typing a segment, e.g. Epic KOM or Fuego Flats",
+                "type": STRING,
+                "required": True,
+                "autocomplete": True,
+            }
+        ],
+    },
     {"name": "status", "description": "Is the bot polling? When it last ran, and how it went"},
     {"name": "help", "description": "What this bot does, and its commands"},
 ]

@@ -124,6 +124,27 @@ create index if not exists field_powers_started_idx on field_powers (started_at)
 alter table field_powers add column if not exists category text;
 alter table field_powers add column if not exists position integer;
 
+-- KOMs and sprints. ZwiftPower times every rider on every segment of an event;
+-- the members' times are kept here, races and group rides alike, and the
+-- segments' names once each (a segment id is the same in every event).
+create table if not exists segments (
+  id    integer primary key,  -- ZwiftPower's sprint id
+  name  text    not null,
+  kind  text    not null default ''  -- 'KOM', 'Sprint' or ''
+);
+create table if not exists segment_efforts (
+  race_id      text        not null,  -- zwift_event_id
+  zwift_id     bigint      not null,
+  segment_id   integer     not null,
+  seconds      numeric     not null,
+  watts        integer,
+  wkg          numeric,
+  started_at   timestamptz,
+  event_title  text        not null default '',
+  primary key (race_id, zwift_id, segment_id)
+);
+create index if not exists segment_efforts_segment_idx on segment_efforts (segment_id);
+
 -- Poller bookkeeping that must survive between runs. Each poll cycle is a
 -- fresh process on GitHub Actions; the watchdog's dead-cycle count, each group
 -- card's message id and the last weekly recap live here.
@@ -148,6 +169,8 @@ alter table races        enable row level security;
 alter table results      enable row level security;
 alter table poller_state enable row level security;
 alter table field_powers enable row level security;
+alter table segments     enable row level security;
+alter table segment_efforts enable row level security;
 
 -- Retired tables, from when the bot had seasons and a Clean rating. Nothing
 -- reads them; uncomment to tidy up an older project.
