@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from zracing.models import RaceResult, Status, StoredResult
+from zracing.models import RaceResult, StoredResult
 from zracing.ratings.records import counts, earlier, position
 
 RACE_MILESTONES = (10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500)
@@ -50,7 +50,7 @@ def milestones(stored: StoredResult, history: Iterable[StoredResult]) -> list[st
 
 
 def _overall(result: RaceResult) -> int | None:
-    if result.status is Status.DQ:
+    if not counts(result):
         return None
     return result.position_overall or result.position_cat
 

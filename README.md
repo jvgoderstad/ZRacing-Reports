@@ -271,6 +271,10 @@ merges wrongly is a one-line fix.
   name for crits and TTTs; a plain race gets no label). A placing carries its
   category when the placings beside it came from different categories, on the
   weekly recap, monthly awards, `/standings`, `/records`, `/profile` and `/h2h`.
+- **Group rides count for nothing.** ZwiftPower logs them alongside races; they
+  stay in `/profile`'s race list, labelled, and still get a card, but no stat
+  counts them: race totals, wins, PBs, standings, the recap and awards,
+  head-to-head, form, the leaderboard, milestones, rivalries and style.
 - **Routes** come from the route id on the rider's ZwiftPower race log, named
   through a bundled table from [zwift-data](https://github.com/andipaetzold/zwift-data)
   (MIT). Each poll fills in stored races that have none.

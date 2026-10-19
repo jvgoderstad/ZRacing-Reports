@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from zracing.labels import GROUP_RIDE
 from zracing.models import Flag, Member, RaceResult, Status, StoredResult
 
 # (field on RaceResult, label, format)
@@ -62,8 +63,14 @@ def position(result: RaceResult) -> int | None:
     return result.position_cat or result.position_overall
 
 
+def is_race(result: RaceResult) -> bool:
+    """Not a group ride: ZwiftPower logs those too, and they are history, not results."""
+    return result.race_type != GROUP_RIDE
+
+
 def counts(result: RaceResult) -> bool:
-    return result.status is not Status.DQ
+    """Whether a result counts for any stat: a race, and a finish that stood."""
+    return result.status is not Status.DQ and is_race(result)
 
 
 def power_counts(result: RaceResult) -> bool:

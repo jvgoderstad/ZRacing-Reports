@@ -27,6 +27,7 @@ from zracing.ratings.records import (
     best_wkg,
     counts,
     earlier,
+    is_race,
     position,
     power_counts,
     race_wkg,
@@ -338,11 +339,13 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
     """Race history: headline numbers, two trends, the latest races as rows."""
     mine = sorted((s for s in results if s.result.zwift_id == member.zwift_id),
                   key=lambda s: s.result.started_at.timestamp() if s.result.started_at else 0)
-    counted = [s.result for s in mine if s.result.status is not Status.DQ]
+    # Group rides stay in the list of rows, labelled, but count for nothing.
+    raced = [s.result for s in mine if is_race(s.result)]
+    counted = [r for r in raced if counts(r)]
     places = [p for r in counted if (p := position(r))]
     wkgs = [w for r in counted if (w := race_wkg(r))]
     c = Canvas()
-    _header(c, member.display_name, f"Race history · {len(mine)} races · {_span(days)}",
+    _header(c, member.display_name, f"Race history · {len(raced)} races · {_span(days)}",
             "zRacing Reports · profile")
     _chips(c, [
         (str(len(counted)), "races"),
@@ -358,9 +361,9 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
     if profile.durations and profile.ranked:
         _radar_panel(c, profile)
 
-    last = [s.result for s in mine[-10:]]
+    last = raced[-10:]
     top = [(i, 100 * p / f) for i, r in enumerate(last, start=1)
-           if r.status is not Status.DQ and (p := position(r))
+           if counts(r) and (p := position(r))
            and (f := r.field_size_cat or r.field_size_overall)]
     trend_w = [(i, w) for i, r in enumerate(last, start=1) if (w := race_wkg(r))]
     ticks = [(i, _when(r.started_at, "%-d/%-m")) for i, r in enumerate(last, start=1)]

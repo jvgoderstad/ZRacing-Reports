@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from zracing.models import HeadToHead, Member, RaceResult, Status, StoredResult
+from zracing.models import HeadToHead, Member, RaceResult, StoredResult
 from zracing.ratings.records import counts, position
 
 
@@ -105,7 +105,7 @@ def head_to_head(a: Member, b: Member, results: list[StoredResult]) -> HeadToHea
         result_a, result_b = pair.get(a.zwift_id), pair.get(b.zwift_id)
         if not result_a or not result_b:
             continue
-        if Status.DQ in (result_a.status, result_b.status):
+        if not (counts(result_a) and counts(result_b)):
             continue
         position_a = result_a.position_overall or result_a.position_cat
         position_b = result_b.position_overall or result_b.position_cat
@@ -129,12 +129,12 @@ def _when(result: RaceResult) -> float:
 
 def beat_line(result: RaceResult, others: list[StoredResult]) -> str | None:
     """"Beat @sondre by 4s" — the line that makes the card a group event."""
-    if not result.finish_time_s:
+    if not result.finish_time_s or not counts(result):
         return None
     beaten: list[tuple[float, str]] = []
     for stored in others:
         other = stored.result
-        if other.zwift_id == result.zwift_id or other.status is Status.DQ:
+        if other.zwift_id == result.zwift_id or not counts(other):
             continue
         if not other.finish_time_s:
             continue
