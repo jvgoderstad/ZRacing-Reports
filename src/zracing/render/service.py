@@ -181,5 +181,5 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         raise NotFound
     return images.digest_card(
         digest.start, digest.last_day, digest.rows, wins=digest.wins,
-        podiums=digest.podiums, pbs=digest.pbs, group_races=digest.group_races,
+        podiums=digest.podiums, pbs=digest.pbs, group_races=digest.group_races, mixed=digest.mixed,
     )

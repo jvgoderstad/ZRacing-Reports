@@ -50,6 +50,9 @@ class Records:
     wins: int = 0
     podiums: int = 0
     best_finish: Best | None = None
+    mixed: bool = False
+    """The races counted came from more than one category, so a best finish
+    needs its category beside it."""
     power: dict[str, Best] = field(default_factory=dict)
     """Keyed by label from POWER_METRICS."""
 
@@ -69,11 +72,14 @@ def power_counts(result: RaceResult) -> bool:
 
 def records(member: Member, results: Iterable[StoredResult]) -> Records:
     record = Records(member=member)
+    categories = set()
     for stored in results:
         result = stored.result
         if result.zwift_id != member.zwift_id or not counts(result):
             continue
         record.races += 1
+        if result.category:
+            categories.add(result.category)
         place = position(result)
         if place:
             record.wins += place == 1
@@ -86,6 +92,7 @@ def records(member: Member, results: Iterable[StoredResult]) -> Records:
             value = getattr(result, name)
             if value and (label not in record.power or value > record.power[label].value):
                 record.power[label] = Best(value, stored)
+    record.mixed = len(categories) > 1
     return record
 
 

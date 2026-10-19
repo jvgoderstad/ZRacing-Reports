@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
+from zracing import labels
 from zracing.bot.cards import format_gap, group_order
 from zracing.models import FieldPower, Flag, HeadToHead, Member, RaceResult, Status, StoredResult
 from zracing.monthly import Monthly
@@ -30,7 +31,7 @@ from zracing.ratings.records import (
     power_counts,
     race_wkg,
 )
-from zracing.ratings.standings import Standing, beat_line
+from zracing.ratings.standings import Standing, beat_line, mixed_categories
 from zracing.ratings.style import Duration, Style, members_in, style
 from zracing.ratings.window import basis
 from zracing.render.canvas import (
@@ -160,7 +161,8 @@ def race_card(stored: StoredResult, others: Sequence[StoredResult],
     result = stored.result
     c = Canvas()
     title = result.event_title or f"Race {result.race_id}"
-    where = " · ".join(b for b in (result.route, _when(result.started_at)) if b and b != "—")
+    where = " · ".join(b for b in (result.race_type, result.route, _when(result.started_at))
+                       if b and b != "—")
     _header(c, stored.member.display_name, "", "zRacing Reports · race result", result.status)
 
     # Finish line under the name, coloured for a podium or the top quarter.
@@ -240,6 +242,15 @@ def race_card(stored: StoredResult, others: Sequence[StoredResult],
     return c.png()
 
 
+def _best_place(results: Sequence[RaceResult]) -> str:
+    """The best placing, with its category when the results span several."""
+    placed = [(p, r) for r in results if (p := position(r))]
+    if not placed:
+        return "—"
+    place, best = min(placed, key=lambda pr: pr[0])
+    return labels.place(place, best.category, labels.mixed(results))
+
+
 def _curve(result: RaceResult) -> dict[str, float]:
     return {name: getattr(result, name) for name, _, _ in CURVE if getattr(result, name)}
 
@@ -276,7 +287,8 @@ def group_card(results: Sequence[StoredResult]) -> bytes:
     ordered = group_order(list(results))
     first = ordered[0].result
     c = Canvas()
-    where = " · ".join(b for b in (first.route, _when(first.started_at)) if b and b != "—")
+    where = " · ".join(b for b in (first.race_type, first.route, _when(first.started_at))
+                       if b and b != "—")
     _header(c, first.event_title or f"Race {first.race_id}", where,
             f"Group result · {len(ordered)} members")
 
@@ -336,7 +348,7 @@ def profile_card(member: Member, results: Sequence[StoredResult], recent: int = 
         (str(len(counted)), "races"),
         (str(sum(p == 1 for p in places)), "wins"),
         (str(sum(p <= 3 for p in places)), "podiums"),
-        (f"P{min(places)}" if places else "—", "best finish"),
+        (_best_place(counted), "best finish"),
         (f"{sum(wkgs) / len(wkgs):.1f}" if wkgs else "—", "avg W/kg"),
     ])
     guess = estimate(counted)
@@ -375,7 +387,8 @@ def _race_row(c: Canvas, result: RaceResult) -> None:
     c.text(PAD + 24, c.y + 46, result.event_title or f"Race {result.race_id}", 27,
            "semibold", max_width=560)
     sub = " · ".join(b for b in (f"Cat {result.category}" if result.category else "",
-                                 result.route or "") if b)
+                                 labels.short_type(result.race_type), result.route or "")
+                     if b)
     c.text(PAD + 24, c.y + 80, sub, 20, fill=MUTED, max_width=560)
     wkg = race_wkg(result)
     c.text(PAD + 720, c.y + 26, f"{wkg:.2f}" if wkg else "—", 30, "bold", anchor="ma")
@@ -401,7 +414,8 @@ def records_card(record: Records, results: Sequence[StoredResult], days: int = 9
         (str(record.races), "races"),
         (str(record.wins), "wins"),
         (str(record.podiums), "podiums"),
-        (f"P{record.best_finish.value:.0f}" if record.best_finish else "—", "best finish"),
+        (labels.place(int(record.best_finish.value), record.best_finish.stored.result.category,
+                      record.mixed) if record.best_finish else "—", "best finish"),
     ])
 
     rows = [(label, record.power.get(label)) for _, label, _ in CURVE]
@@ -552,12 +566,19 @@ def _comparison(ra: Sequence[RaceResult], rb: Sequence[RaceResult],
         values = [w for r in rs if (w := race_wkg(r))]
         return sum(values) / len(values) if values else None
 
+    def best_category(rs):
+        placed = [(p, r) for r in rs if (p := position(r))]
+        return min(placed, key=lambda pr: pr[0])[1].category if placed else ""
+
     pa, pb = places(ra), places(rb)
+    ca, cb = best_category(ra), best_category(rb)
+    # Each best finish says its category when the two came from different ones.
+    sa, sb = (f"Cat {ca}", f"Cat {cb}") if ca and cb and ca != cb else ("", "")
     rows: list[tuple[Row, str]] = [
         (("Races", len(ra), len(rb), "", "", True), "{:.0f}"),
         (("Wins", sum(p == 1 for p in pa), sum(p == 1 for p in pb), "", "", True), "{:.0f}"),
         (("Podiums", sum(p <= 3 for p in pa), sum(p <= 3 for p in pb), "", "", True), "{:.0f}"),
-        (("Best finish", min(pa, default=None), min(pb, default=None), "", "", False), "P{:.0f}"),
+        (("Best finish", min(pa, default=None), min(pb, default=None), sa, sb, False), "P{:.0f}"),
         (("Avg race W/kg", avgrace_wkg(ra), avgrace_wkg(rb), "", "", True), "{:.2f}"),
     ]
     for name, label in H2H_POWER:
@@ -634,6 +655,9 @@ def _shared_races(c: Canvas, record: HeadToHead) -> None:
                fill=A_COLOUR if a_ahead else MUTED, anchor="ra")
         c.text(col_b, y + 14, f"P{pb}" if pb else "—", 28, "bold",
                fill=B_COLOUR if b_ahead else MUTED, anchor="ra")
+        if res_a.category and res_b.category and res_a.category != res_b.category:
+            c.text(col_a, y + 48, f"Cat {res_a.category}", 17, fill=MUTED, anchor="ra")
+            c.text(col_b, y + 48, f"Cat {res_b.category}", 17, fill=MUTED, anchor="ra")
         if res_a.finish_time_s and res_b.finish_time_s:
             gap = abs(res_a.finish_time_s - res_b.finish_time_s)
             c.text(PAD + INNER - 24, y + 16, _clock(gap) if gap >= 1 else "same time", 24,
@@ -654,6 +678,7 @@ def standings_card(series_name: str, table: Sequence[Standing], races: int,
             f"{races} race{'s' if races != 1 else ''} · {riders} rider{'s' if riders != 1 else ''}"
             f" · ZwiftPower points · {_span(days)}", "zRacing Reports · standings")
     rated = any(s.velo_gained is not None for s in table)
+    mixed = mixed_categories(list(table))
     top = max((abs(s.velo_gained or 0) if rated else s.zp_points) for s in table) if table else 0
     row_h = 78
     h = 96 + row_h * max(1, len(table))
@@ -677,7 +702,7 @@ def standings_card(series_name: str, table: Sequence[Standing], races: int,
         c.text(PAD + 620, y + 2, f"{score:.0f}", 30, "bold", anchor="ra")
         c.text(PAD + 730, y + 4, str(s.races), 27, fill=MUTED, anchor="ra")
         c.text(PAD + 820, y + 4, str(s.wins), 27, fill=MUTED, anchor="ra")
-        best = f"P{s.best_position}" if s.best_position else "—"
+        best = labels.place(s.best_position, s.best_category, mixed)
         c.text(PAD + INNER - 24, y + 4, best, 27, "semibold",
                fill=podium_colour(s.best_position) or TEXT, anchor="ra")
     if not table:
@@ -1033,8 +1058,9 @@ def _style_bars(c: Canvas, durations: Sequence[Duration]) -> None:
 
 def digest_card(week_start: datetime, week_end: datetime, rows: Sequence, *,
                 wins: Sequence[str], podiums: Sequence[str], pbs: Sequence[str],
-                group_races: int) -> bytes:
-    """The Monday recap: who raced, who won, who got faster."""
+                group_races: int, mixed: bool = False) -> bytes:
+    """The Monday recap: who raced, who won, who got faster. `mixed`: the week's
+    races came from more than one category, so each best finish says which."""
     c = Canvas()
     _header(c, f"Week {week_start:%V}", f"{week_start:%-d %b} – {week_end:%-d %b %Y}",
             "zRacing Reports · weekly recap")
@@ -1053,7 +1079,7 @@ def digest_card(week_start: datetime, week_end: datetime, rows: Sequence, *,
         y = c.y + 90 + i * row_h
         c.text(PAD + 24, y, r.name, 27, "semibold", max_width=480)
         c.text(PAD + 600, y, str(r.races), 27, anchor="ra")
-        best = f"P{r.best}" if r.best else "—"
+        best = labels.place(r.best, r.category, mixed)
         c.text(PAD + 740, y, best, 27, "semibold", fill=podium_colour(r.best) or TEXT,
                anchor="ra")
         c.text(PAD + INNER - 24, y, f"{r.points:+.0f}" if r.points else "—", 27, fill=MUTED,

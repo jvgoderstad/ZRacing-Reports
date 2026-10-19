@@ -73,14 +73,19 @@ class MemoryStore:
         self._results[(str(race_id), zwift_id)] = replace(stored, recheck_requested=True)
         return True
 
-    def races_without_route(self) -> set[str]:
-        return {s.race_id for s in self._results.values() if not s.result.route}
+    def races_missing_meta(self) -> dict[str, tuple[bool, bool]]:
+        return {s.race_id: (not s.result.route, s.result.race_type is None)
+                for s in self._results.values()
+                if not s.result.route or s.result.race_type is None}
 
-    def set_race_route(self, race_id: str, route: str, distance_km: float | None) -> None:
+    def set_race_meta(self, race_id: str, route: str | None, distance_km: float | None,
+                      race_type: str | None) -> None:
         for key, stored in self._results.items():
             if stored.race_id == str(race_id):
-                result = replace(stored.result, route=route,
-                                 distance_km=stored.result.distance_km or distance_km)
+                r = stored.result
+                result = replace(r, route=route or r.route,
+                                 distance_km=r.distance_km or distance_km,
+                                 race_type=r.race_type if race_type is None else race_type)
                 self._results[key] = replace(stored, result=result)
 
     # -- field --------------------------------------------------------------

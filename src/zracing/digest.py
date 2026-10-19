@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from zracing import labels
 from zracing.bot.cards import Card, DigestRow, render_digest
 from zracing.models import Member, StoredResult
 from zracing.ratings.records import counts, new_pbs, position
@@ -25,6 +26,8 @@ class Digest:
     podiums: list[str]
     pbs: list[str]
     group_races: int
+    mixed: bool = False
+    """The week's races came from more than one category."""
 
     @property
     def last_day(self) -> datetime:
@@ -51,6 +54,7 @@ def build_digest(
         podiums=digest.podiums,
         pbs=digest.pbs,
         group_races=digest.group_races,
+        mixed=digest.mixed,
     )
 
 
@@ -71,17 +75,20 @@ def digest_data(
     if not week:
         return None
 
+    mixed = labels.mixed(s.result for s in week)
     rows: list[DigestRow] = []
     for member in members:
         mine = [s.result for s in week if s.result.zwift_id == member.zwift_id]
         if mine:
-            places = [p for r in mine if (p := position(r))]
+            placed = [(p, r) for r in mine if (p := position(r))]
+            best = min(placed, key=lambda pr: pr[0], default=None)
             rows.append(
                 DigestRow(
                     name=member.display_name,
                     races=len(mine),
                     points=sum(r.zp_points or 0 for r in mine),
-                    best=min(places, default=None),
+                    best=best[0] if best else None,
+                    category=best[1].category if best else "",
                 )
             )
 
@@ -89,10 +96,11 @@ def digest_data(
     for stored in sorted(week, key=lambda s: s.result.started_at):
         name, title = stored.member.display_name, stored.result.event_title or "a race"
         place = position(stored.result)
+        cat = f" (Cat {stored.result.category})" if mixed and stored.result.category else ""
         if place == 1:
-            wins.append(f"{name} — {title}")
+            wins.append(f"{name}{cat} — {title}")
         elif place in (2, 3):
-            podiums.append(f"{name} P{place} — {title}")
+            podiums.append(f"{name} P{place}{cat} — {title}")
         pbs.extend(f"{name} {pb}" for pb in new_pbs(stored, history))
 
     riders_per_race: dict[str, set[int]] = {}
@@ -100,4 +108,4 @@ def digest_data(
         riders_per_race.setdefault(stored.race_id, set()).add(stored.result.zwift_id)
     group_races = sum(len(riders) > 1 for riders in riders_per_race.values())
 
-    return Digest(start, end, rows, wins, podiums, pbs, group_races)
+    return Digest(start, end, rows, wins, podiums, pbs, group_races, mixed)

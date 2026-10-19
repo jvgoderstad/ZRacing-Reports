@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from zracing import labels
 from zracing.bot.cards import event_url, format_gap, group_lines, group_order
 from zracing.models import HeadToHead, Status, StoredResult
 from zracing.ratings.form import Form
 from zracing.ratings.leaderboard import METRICS, Entry
 from zracing.ratings.population import Population
 from zracing.ratings.records import POWER_METRICS, Records
-from zracing.ratings.standings import ProfileSummary, Standing
+from zracing.ratings.standings import ProfileSummary, Standing, mixed_categories
 from zracing.ratings.style import Style
 
 
@@ -25,15 +26,18 @@ def standings_table(table: list[Standing], series: str) -> str:
         return f"No races in **{series}** yet."
     rated = any(standing.velo_gained is not None for standing in table)
     score_header = "vELO" if rated else "pts"
-    lines = [f"**{series}**", f"`{'#':<3}{'rider':<14}{score_header:>6}{'races':>7}{'best':>6}`"]
+    mixed = mixed_categories(table)
+    width = 9 if mixed else 6
+    lines = [f"**{series}**",
+             f"`{'#':<3}{'rider':<14}{score_header:>6}{'races':>7}{'best':>{width}}`"]
     for index, standing in enumerate(table, start=1):
         # A member with no rated race yet sits at zero rather than blank: the
         # table has to stay a table.
         score = (standing.velo_gained or 0.0) if rated else standing.zp_points
-        best = f"P{standing.best_position}" if standing.best_position else "—"
+        best = labels.place(standing.best_position, standing.best_category, mixed, sep=" ")
         lines.append(
             f"`{index:<3}{standing.member.display_name[:13]:<14}"
-            f"{score:>6.0f}{standing.races:>7}{best:>6}`"
+            f"{score:>6.0f}{standing.races:>7}{best:>{width}}`"
         )
     return "\n".join(lines)
 
@@ -85,7 +89,9 @@ def records_text(record: Records) -> str:
     lines = [f"**{name} — records**", tally, ""]
     if record.best_finish:
         best = record.best_finish
-        lines.append(f"`{'best finish':<12}P{best.value:<8.0f}{_race_label(best.stored)}`")
+        shown = labels.place(int(best.value), best.stored.result.category, record.mixed,
+                             sep=" ")
+        lines.append(f"`{'best finish':<12}{shown:<9}{_race_label(best.stored)}`")
     for _, label, fmt in POWER_METRICS:
         if label in record.power:
             best = record.power[label]
@@ -121,7 +127,10 @@ def _recent_line(stored: StoredResult) -> str:
     placing = "DQ" if result.status is Status.DQ else (f"P{position}" if position else "—")
     field_size = result.field_size_cat or result.field_size_overall
     placing = f"{placing}/{field_size}" if field_size and placing != "DQ" else placing
-    title = (result.event_title or f"race {result.race_id}")[:24]
+    title = result.event_title or f"race {result.race_id}"
+    if result.race_type:
+        title = f"{labels.short_type(result.race_type)}: {title}"
+    title = title[:24]
     points = f"{result.zp_points:+.0f}" if result.zp_points else ""
     return f"{when}  {placing:<8}{title:<25}{points:>5}"
 

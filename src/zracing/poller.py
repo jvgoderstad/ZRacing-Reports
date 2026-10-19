@@ -292,20 +292,23 @@ class Poller:
     # -- routes ---------------------------------------------------------------
 
     async def _fill_routes(self, detections: list[RaceDetection]) -> None:
-        """Give stored races the route their profile rows name. Free: the rows
-        came with this cycle's detection. Mostly a one-off for races stored
-        before routes were read; after that new races arrive with theirs."""
-        named = {d.race_id: d for d in detections if d.route}
-        if not named:
+        """Give stored races the route and race type their profile rows name.
+        Free: the rows came with this cycle's detection. Mostly a one-off for
+        races stored before these were read; new races arrive with theirs."""
+        known = {d.race_id: d for d in detections if d.route or d.race_type is not None}
+        if not known:
             return
         try:
-            missing = await asyncio.to_thread(self.store.races_without_route)
-            for race_id in missing & named.keys():
-                d = named[race_id]
-                await asyncio.to_thread(self.store.set_race_route, race_id, d.route,
-                                        d.distance_km)
+            missing = await asyncio.to_thread(self.store.races_missing_meta)
+            for race_id in missing.keys() & known.keys():
+                d, (no_route, no_type) = known[race_id], missing[race_id]
+                route = d.route if no_route else None
+                race_type = d.race_type if no_type else None
+                if route or race_type is not None:
+                    await asyncio.to_thread(self.store.set_race_meta, race_id, route,
+                                            d.distance_km if route else None, race_type)
         except Exception:
-            log.exception("filling in routes failed")
+            log.exception("filling in routes and race types failed")
 
     # -- population -----------------------------------------------------------
 
@@ -617,4 +620,5 @@ def _with_detection_metadata(result: RaceResult, detection: RaceDetection) -> Ra
         category=result.category or detection.category,
         route=result.route or detection.route,
         distance_km=result.distance_km or detection.distance_km,
+        race_type=result.race_type if result.race_type is not None else detection.race_type,
     )

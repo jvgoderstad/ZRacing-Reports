@@ -26,6 +26,7 @@ create table if not exists races (
   name            text        not null default '',
   route           text,
   distance_km     numeric,
+  race_type       text,  -- 'Group ride', 'Time trial', 'Crit'…; '' for a race
   started_at      timestamptz,
   category        text        not null default ''
 );
@@ -98,6 +99,7 @@ alter table results add column if not exists peak_2m   integer;
 alter table results add column if not exists avg_hr    integer;
 alter table results add column if not exists max_hr    integer;
 alter table results add column if not exists weight_kg numeric;
+alter table races   add column if not exists race_type text;
 
 -- Everyone's power curve in the members' races, members or not: the population
 -- /style ranks a rider against. Keyed by ZwiftPower's own ids; no link to the
