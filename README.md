@@ -170,6 +170,7 @@ see what the bot would post.
 | `/standings [series]` | One series' table, or every series and its leader — start typing to pick |
 | `/race <race>` | Every member in one race, in finishing order |
 | `/recheck <race>` | Queue a re-poll of one of your races for the next cycle |
+| `/segments <segment>` | KOM and sprint boards: every member's fastest time on one segment, all time, from races and group rides |
 | `/status` | Is the bot polling? When it last ran, what that cycle did, how fresh the style ranks are — only you see it |
 | `/help` | What the bot does, and every command — only you see it |
 
@@ -271,6 +272,13 @@ merges wrongly is a one-line fix.
   name for crits and TTTs; a plain race gets no label). A placing carries its
   category when the placings beside it came from different categories, on the
   weekly recap, monthly awards, `/standings`, `/records`, `/profile` and `/h2h`.
+- **KOMs and sprints** come from ZwiftPower's segment results: every rider's
+  time on every segment of an event, races and group rides alike. The poller
+  keeps the members' times (`segment_efforts`) and each segment's name once
+  (`segments`); `/segments` shows the all-time board and race cards say when a
+  member set a new group KOM or sprint record, a top-three time or a PB. For
+  events stored before this, run **import history** with `what` set to
+  `segments` (`days` 0 for all).
 - **Group rides count for nothing.** ZwiftPower logs them alongside races; they
   are stored and stay in `/profile`'s race list, labelled, but get no card and
   no stat counts them: race totals, wins, PBs, standings, the recap and awards,

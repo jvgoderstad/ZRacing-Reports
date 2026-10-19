@@ -205,3 +205,19 @@ def test_race_card_with_its_category_field(race):
     stored, others = race
     rows = [replace(p, category=stored.result.category) for p in field()]
     assert size(images.race_card(stored, others, others, rows))[0] == 1000
+
+
+def test_segment_card_and_service(members):
+    from zracing.models import Segment, SegmentEffort
+
+    store = MemoryStore(members=members)
+    store.save_segments([Segment(38, "Titans Grove Forward", "KOM")])
+    store.save_efforts([SegmentEffort("1", m.zwift_id, 38, 250.0 + i, wkg=4.9, watts=346,
+                                      event_title="ZRL Race 3") for i, m in enumerate(members)])
+    assert size(render("segment", {"id": "38"}, store, 0))[0] == 1000
+    try:
+        render("segment", {"id": "99"}, store, 0)
+    except NotFound:
+        pass
+    else:
+        raise AssertionError("an unknown segment is not found")

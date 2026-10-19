@@ -25,13 +25,14 @@ from typing import Protocol
 from zracing.bot.cards import Card, render_card, render_group_card
 from zracing.config import Config, utcnow
 from zracing.digest import build_digest, week_end
-from zracing.models import Member, RaceDetection, RaceResult, Status, StoredResult
+from zracing.models import Member, RaceDetection, RaceResult, Segment, Status, StoredResult
 from zracing.monthly import monthly_data, monthly_text, previous_month
 from zracing.providers.base import ResultsProvider
 from zracing.ratings import population
 from zracing.ratings.field import field_notes
 from zracing.ratings.moments import milestones, rivalries
 from zracing.ratings.records import is_race, new_pbs
+from zracing.ratings.segments import kind_for, segment_lines
 from zracing.ratings.window import cutoff
 from zracing.render.service import image_url, version
 from zracing.revision import apply_revision, is_due
@@ -100,6 +101,8 @@ class Poller:
         self.config = config
         self._field_saved: set[str] = set()
         """Races whose field this process has stored: one save per race."""
+        self._segments_saved: set[str] = set()
+        """Events whose segment times this process has fetched."""
 
     # -- cycle ----------------------------------------------------------------
 
@@ -227,6 +230,8 @@ class Poller:
         result = _with_detection_metadata(result, detection)
         if is_race(result):
             await self._save_field(result.race_id, result.started_at)
+        # Group rides too: a KOM is a KOM, whatever the event.
+        await self._save_segments(result)
         if imported or not is_race(result):
             # Days old, ZwiftPower's review is long over; or a group ride, which
             # has no result worth re-checking. Either way, never re-check it.
@@ -313,6 +318,58 @@ class Poller:
                                             d.distance_km if route else None, race_type)
         except Exception:
             log.exception("filling in routes and race types failed")
+
+    # -- segments -------------------------------------------------------------
+
+    async def _save_segments(self, result: RaceResult) -> int:
+        """Store the members' KOM and sprint times in one event, and name any
+        segment not seen before. Returns the efforts stored; never fatal."""
+        fetch = getattr(self.provider, "fetch_efforts", None)
+        if not callable(fetch) or result.race_id in self._segments_saved:
+            return 0
+        self._segments_saved.add(result.race_id)
+        try:
+            members = await asyncio.to_thread(self.store.list_members)
+            efforts = await asyncio.to_thread(
+                fetch, result.race_id, result.started_at, result.event_title,
+                {m.zwift_id for m in members})
+            if not efforts:
+                return 0
+            await asyncio.to_thread(self.store.save_efforts, efforts)
+            known = await asyncio.to_thread(self.store.segments)
+            unknown = {e.segment_id for e in efforts} - known.keys()
+            name = getattr(self.provider, "fetch_segment_names", None)
+            if unknown and callable(name):
+                names = await asyncio.to_thread(name, result.race_id, result.category or "A")
+                new = [Segment(sid, names[sid],
+                               kind_for(names[sid], [e.seconds for e in efforts
+                                                     if e.segment_id == sid]))
+                       for sid in sorted(unknown) if sid in names]
+                await asyncio.to_thread(self.store.save_segments, new)
+            return len(efforts)
+        except Exception:
+            log.exception("failed to store segment times for race %s", result.race_id)
+            return 0
+
+    async def import_segments(self, days: int, budget_s: float | None = None) -> int:
+        """Store the members' segment times for every stored event from the last
+        `days` (0 is all), races and group rides, skipping events already done.
+        One ZwiftPower request per event, plus one per event with a new segment."""
+        started = time.monotonic()
+        start = cutoff(days) or datetime(1970, 1, 1, tzinfo=UTC)
+        have = await asyncio.to_thread(self.store.effort_race_ids)
+        events: dict[str, RaceResult] = {}
+        for stored in await asyncio.to_thread(self.store.results_since, start):
+            if stored.race_id not in have:
+                events.setdefault(stored.race_id, stored.result)
+        count = 0
+        for result in events.values():
+            if budget_s is not None and time.monotonic() - started > budget_s:
+                log.warning("segment import stopped at its time budget; run it again")
+                break
+            count += await self._save_segments(result)
+        log.info("stored %d segment times from %d events", count, len(events))
+        return count
 
     # -- population -----------------------------------------------------------
 
@@ -473,6 +530,7 @@ class Poller:
             stored, others=others, pbs=new_pbs(stored, history),
             milestones=milestones(stored, history), rivalries=rivalries(stored, others, history),
             field=field_notes(stored.result, field),
+            segments=await asyncio.to_thread(segment_lines, self.store, stored),
         )
         card.image_url = image_url(
             self.config, "result", version(card.as_text(), card.summary),

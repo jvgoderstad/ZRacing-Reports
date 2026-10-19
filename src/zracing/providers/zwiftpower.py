@@ -21,7 +21,7 @@ from functools import partial
 from typing import Any
 
 from zracing.config import Config
-from zracing.models import FieldPower, Member, RaceDetection, RaceResult
+from zracing.models import FieldPower, Member, RaceDetection, RaceResult, SegmentEffort
 from zracing.providers import mapping
 
 log = logging.getLogger(__name__)
@@ -51,12 +51,16 @@ class ZwiftPowerProvider:
         *,
         profile_fetcher: Callable[[int], dict[str, Any]] | None = None,
         result_fetcher: Callable[[int], dict[str, Any]] | None = None,
+        sprints_fetcher: Callable[[int], dict[str, Any]] | None = None,
+        primes_fetcher: Callable[[int, str], dict[str, Any]] | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._config = config or Config()
         self._sleep = sleep
         self._profile_fetcher = profile_fetcher or _fetch_profile
         self._result_fetcher = result_fetcher or _fetch_result_payload
+        self._sprints_fetcher = sprints_fetcher or _fetch_sprints
+        self._primes_fetcher = primes_fetcher or _fetch_primes
         self._cache: dict[str, _CacheEntry] = {}
         self._last_request_at = 0.0
         self._consecutive_failures = 0
@@ -97,6 +101,29 @@ class ZwiftPowerProvider:
             field_size_cat=in_cat,
             event=entry.event,
         )
+
+    def fetch_efforts(self, race_id: str, started_at: datetime | None, title: str,
+                      zwift_ids: set[int]) -> list[SegmentEffort]:
+        """The members' KOM and sprint times in one event: one request."""
+        try:
+            payload = self._request(partial(self._sprints_fetcher, int(race_id)))
+        except (ProviderError, ValueError) as exc:
+            log.warning("segment fetch failed for race %s: %s", race_id, exc)
+            return []
+        rows = [row for row in (payload.get("data") or []) if isinstance(row, dict)]
+        return mapping.efforts_from_sprint_rows(rows, race_id=str(race_id),
+                                                started_at=started_at, title=title,
+                                                zwift_ids=zwift_ids)
+
+    def fetch_segment_names(self, race_id: str, category: str = "A") -> dict[int, str]:
+        """Names for an event's segments: one request, for one category."""
+        try:
+            payload = self._request(partial(self._primes_fetcher, int(race_id),
+                                            category or "A"))
+        except (ProviderError, ValueError) as exc:
+            log.warning("segment names failed for race %s: %s", race_id, exc)
+            return {}
+        return mapping.segment_names(payload)
 
     def fetch_field(self, race_id: str, started_at: datetime | None) -> list[FieldPower]:
         """Everyone's power curve in one race. Free right after `fetch_result`
@@ -228,3 +255,16 @@ def _fetch_result_payload(race_id: int) -> dict[str, Any]:
     from zpdatafetch import Result
 
     return _fetch_json(f"{Result._url}{race_id}{Result._url_end}")
+
+
+API3 = "https://zwiftpower.com/api3.php?do="
+
+
+def _fetch_sprints(race_id: int) -> dict[str, Any]:
+    """Every rider's time, watts and W/kg on each segment of an event."""
+    return _fetch_json(f"{API3}event_sprints&zid={race_id}")
+
+
+def _fetch_primes(race_id: int, category: str) -> dict[str, Any]:
+    """One category's segment results, which carry the segments' names."""
+    return _fetch_json(f"{API3}event_primes&zid={race_id}&category={category}&prime_type=msec")

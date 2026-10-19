@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Protocol
 
-from zracing.models import FieldPower, Member, StoredResult
+from zracing.models import FieldPower, Member, Segment, SegmentEffort, StoredResult
 
 
 class Store(Protocol):
@@ -49,6 +49,20 @@ class Store(Protocol):
     # everyone's power in the members' races: the style percentiles' population
     def save_field(self, powers: list[FieldPower]) -> None: ...
     def field_for_race(self, race_id: str) -> list[FieldPower]: ...
+
+    # KOMs and sprints: the members' segment times, and the segments' names
+    def save_efforts(self, efforts: list[SegmentEffort]) -> None: ...
+    def efforts(self, *, segment_ids: list[int] | None = None,
+                race_id: str | None = None) -> list[SegmentEffort]:
+        """Stored efforts, all of them unless narrowed to segments or one event."""
+        ...
+
+    def effort_race_ids(self) -> set[str]:
+        """Events whose segment times are stored."""
+        ...
+
+    def segments(self) -> dict[int, Segment]: ...
+    def save_segments(self, segments: list[Segment]) -> None: ...
     def field_since(self, since: datetime) -> list[FieldPower]:
         """Field rows of races started at or after `since`."""
         ...

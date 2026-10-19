@@ -142,6 +142,8 @@ def autocomplete(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
             choices = commands.race_choices(query)
         elif data.get("name") == "recheck":
             choices = commands.race_choices(query, discord_id=user_id)
+        elif data.get("name") == "segments":
+            choices = commands.segment_choices(query)
         else:
             choices = []
     except Exception:
@@ -207,6 +209,9 @@ def dispatch(payload: dict[str, Any], commands: Commands) -> dict[str, Any]:
 
         if name == "race":
             return _message(commands.race(str(_option(data, "race"))))
+
+        if name == "segments":
+            return _message(commands.segment(str(_option(data, "segment") or "")))
 
         if name == "help":
             return _message(commands.help())

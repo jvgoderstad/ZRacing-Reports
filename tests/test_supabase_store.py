@@ -119,3 +119,21 @@ def test_races_without_a_route_or_type_are_found_and_filled_in():
     assert ("eq", "zwift_event_id", "5") in client.queries[1]
     store.set_race_meta("6", None, None, None)  # nothing to send
     assert len(client.queries) == 2
+
+
+def test_segment_times_and_names_round_trip():
+    from zracing.models import Segment, SegmentEffort
+
+    client = FakeClient(responses=[[], [{"race_id": "5", "zwift_id": 1, "segment_id": 38,
+                                         "seconds": "255.17", "watts": 346, "wkg": "4.9",
+                                         "started_at": None, "event_title": "ZRL"}],
+                                   [], [{"id": 38, "name": "Titans Grove Forward",
+                                         "kind": "KOM"}]])
+    store = SupabaseStore(client)
+    store.save_efforts([SegmentEffort("5", 1, 38, 255.17)])
+    assert ("table", "segment_efforts") in client.queries[0]
+    efforts = store.efforts(segment_ids=[38])
+    assert efforts[0].seconds == 255.17 and efforts[0].wkg == 4.9
+    assert ("in_", "segment_id", [38]) in client.queries[1]
+    store.save_segments([Segment(38, "Titans Grove Forward", "KOM")])
+    assert store.segments()[38].kind == "KOM"

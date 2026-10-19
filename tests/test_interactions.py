@@ -472,3 +472,23 @@ def test_status_reads_the_last_poll_privately(commands):
     assert "Last cycle: 2 posted" in body
     assert "Style ranks: not built yet" in body
     assert response["data"]["flags"] == EPHEMERAL
+
+
+def test_segments_reply_with_the_board_and_autocomplete_by_name(imaged):
+    from zracing.models import Segment, SegmentEffort
+
+    handlers, store = imaged
+    store.save_segments([Segment(38, "Titans Grove Forward", "KOM"),
+                         Segment(34, "Fuego Flats Short", "Sprint")])
+    store.save_efforts([SegmentEffort("1", 1001, 38, 255.17, wkg=4.9, event_title="ZRL")])
+    embed = dispatch(interaction("segments", options=[{"name": "segment", "value": "38"}]),
+                     handlers)["data"]["embeds"][0]
+    assert embed["title"] == "Titans Grove Forward — KOM board"
+    assert "kind=segment&id=38&v=" in embed["image"]["url"]
+    by_name = dispatch(interaction("segments", options=[
+        {"name": "segment", "value": "titans"}]), handlers)["data"]["embeds"][0]
+    assert by_name["title"] == "Titans Grove Forward — KOM board"
+    missing = dispatch(interaction("segments", options=[{"name": "segment", "value": "alpe"}]),
+                       handlers)
+    assert "No segment matching" in text(missing)
+    assert handlers.segment_choices("fuego") == [("Fuego Flats Short · Sprint", "34")]

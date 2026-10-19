@@ -11,11 +11,12 @@ from datetime import datetime
 
 from zracing import labels
 from zracing.bot.cards import event_url, format_gap, group_lines, group_order
-from zracing.models import HeadToHead, Status, StoredResult
+from zracing.models import HeadToHead, Segment, Status, StoredResult
 from zracing.ratings.form import Form
 from zracing.ratings.leaderboard import METRICS, Entry
 from zracing.ratings.population import Population
 from zracing.ratings.records import POWER_METRICS, Records
+from zracing.ratings.segments import clock
 from zracing.ratings.standings import ProfileSummary, Standing, mixed_categories
 from zracing.ratings.style import Style
 
@@ -259,4 +260,19 @@ def status_text(*, heartbeat: dict, watchdog: dict, population: Population | Non
         lines.append("Style ranks: not built yet")
     lines.append(f"{members} linked member{'s' if members != 1 else ''} · "
                  f"polls every {interval_minutes} min")
+    return "\n".join(lines)
+
+
+def segment_text(segment: Segment, rows: list) -> str:
+    """/segments: the members' fastest times on one KOM or sprint."""
+    kind = segment.kind or "segment"
+    if not rows:
+        return f"No member has a time on **{segment.name}** yet."
+    lines = [f"**{segment.name}** — {kind}, all time"]
+    for i, row in enumerate(rows[:10], start=1):
+        e = row.effort
+        when = f"{e.started_at:%-d %b %Y}" if e.started_at else ""
+        wkg = f" · {e.wkg:.1f} W/kg" if e.wkg else ""
+        lines.append(f"`{i:>2}. {row.member.display_name[:16]:<17}{clock(e.seconds):>8}`"
+                     f"{wkg} · {when}")
     return "\n".join(lines)

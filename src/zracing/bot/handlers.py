@@ -238,6 +238,40 @@ class Commands:
             views.help_text(COMMANDS, self.config.poll_interval_minutes), ephemeral=True
         )
 
+    # -- /segments -------------------------------------------------------------
+
+    def segment(self, query: str) -> Reply:
+        """The members' fastest times on one KOM or sprint, all time."""
+        from zracing.ratings.segments import board
+
+        segments = self.store.segments()
+        query = query.strip()
+        if query.isdigit() and int(query) in segments:
+            segment = segments[int(query)]
+        else:
+            wanted = query.casefold()
+            found = sorted((s for s in segments.values() if wanted in s.name.casefold()),
+                           key=lambda s: (s.name.casefold() != wanted, s.name))
+            if not found:
+                return Reply(f"No segment matching **{query}** — start typing and pick one "
+                             "from the list.", ephemeral=True)
+            segment = found[0]
+        rows = board(segment.id, self.store.efforts(segment_ids=[segment.id]),
+                     self.store.list_members())
+        text = views.segment_text(segment, rows)
+        shown = [(r.member.zwift_id, r.effort.seconds, r.effort.race_id) for r in rows]
+        url = image_url(self.config, "segment", version(text, shown), id=segment.id)
+        return _image_reply(text, url, f"{segment.name} — {segment.kind or 'segment'} board")
+
+    def segment_choices(self, query: str) -> list[tuple[str, str]]:
+        """(label, segment id) pairs for /segments, KOMs and sprints by name."""
+        wanted = query.casefold().strip()
+        found = sorted((s for s in self.store.segments().values()
+                        if not wanted or wanted in s.name.casefold()),
+                       key=lambda s: s.name.casefold())
+        return [(f"{s.name} · {s.kind}" if s.kind else s.name, str(s.id))
+                for s in found[:MAX_CHOICES]]
+
     # -- autocomplete ---------------------------------------------------------
 
     def series_choices(self, query: str) -> list[tuple[str, str]]:

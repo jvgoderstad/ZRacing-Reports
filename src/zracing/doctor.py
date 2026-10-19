@@ -26,7 +26,8 @@ import httpx
 
 from zracing.config import Config, utcnow
 
-TABLES = ("members", "races", "results", "poller_state", "field_powers")
+TABLES = ("members", "races", "results", "poller_state", "field_powers", "segments",
+          "segment_efforts")
 
 OK, WARN, FAIL, SKIP = "OK", "WARN", "FAIL", "SKIP"
 

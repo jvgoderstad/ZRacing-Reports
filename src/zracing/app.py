@@ -13,6 +13,8 @@
     zracing import-history [--days 0]  store every past race on ZwiftPower, no cards
     zracing import-field [--days 90]   store everyone's power in stored races: the
                                        population /style ranks against
+    zracing import-segments [--days 0] store the members' KOM and sprint times
+                                       for stored races and group rides
     zracing dry-run ZWIFT_ID...        poll these riders and print the cards;
                                        needs ZwiftPower credentials and nothing else
 
@@ -107,7 +109,7 @@ async def poll(config: Config) -> int:
 
 
 async def import_history(config: Config, days: int, budget_minutes: float,
-                         field: bool = False) -> int:
+                         field: bool = False, segments: bool = False) -> int:
     """Store members' past races (all of them with days=0). No cards are posted.
     With `field`, store everyone's power in races already stored instead."""
     from zracing import keyring_env
@@ -128,6 +130,10 @@ async def import_history(config: Config, days: int, budget_minutes: float,
     if field:
         count = await poller.import_field(days, budget)
         print(f"stored the field of {count} races")
+        return 0
+    if segments:
+        count = await poller.import_segments(days, budget)
+        print(f"stored {count} segment times")
         return 0
     count = await poller.import_history(days, budget)
     print(f"imported {count} past results")
@@ -225,6 +231,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--budget-minutes", type=float, default=0,
                    help="stop cleanly after this long; re-run to continue")
 
+    p = sub.add_parser("import-segments", help="store the members' KOM and sprint times")
+    p.add_argument("--days", type=int, default=0, help="how far back; 0 is everything")
+    p.add_argument("--budget-minutes", type=float, default=0,
+                   help="stop cleanly after this long; re-run to continue")
+
     p = sub.add_parser("dry-run", help="poll riders once and print the cards")
     p.add_argument("zwift_ids", nargs="+", type=int, metavar="ZWIFT_ID")
 
@@ -251,6 +262,9 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(import_history(config, args.days, args.budget_minutes))
     if args.command == "import-field":
         return asyncio.run(import_history(config, args.days, args.budget_minutes, field=True))
+    if args.command == "import-segments":
+        return asyncio.run(import_history(config, args.days, args.budget_minutes,
+                                          segments=True))
     return asyncio.run(dry_run(config, args.zwift_ids))
 
 
