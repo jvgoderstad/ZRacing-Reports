@@ -169,7 +169,8 @@ class Poller:
                     "failed to fetch race %s for %s", detection.race_id, member.display_name
                 )
                 continue
-            if stored is not None:
+            # Group rides are stored for /profile's history, never carded.
+            if stored is not None and is_race(stored.result):
                 fresh.append(stored)
 
         for stored in fresh:
@@ -226,8 +227,9 @@ class Poller:
         result = _with_detection_metadata(result, detection)
         if is_race(result):
             await self._save_field(result.race_id, result.started_at)
-        if imported:
-            # Days old: ZwiftPower's review is long over, so never re-check it.
+        if imported or not is_race(result):
+            # Days old, ZwiftPower's review is long over; or a group ride, which
+            # has no result worth re-checking. Either way, never re-check it.
             status = Status.FINAL if result.status is Status.PROVISIONAL else result.status
             result = replace(result, is_final=True, status=status)
         stored = StoredResult(
@@ -277,8 +279,9 @@ class Poller:
 
         if updated.discord_message_id is None:
             # Stored but never carded — the first post failed. This is the
-            # retry, not a duplicate.
-            updated = await self._post(updated, report)
+            # retry, not a duplicate. A group ride is never carded at all.
+            if is_race(updated.result):
+                updated = await self._post(updated, report)
         elif changed:
             card = await self._render(updated)
             await self.publisher.edit_card(updated.discord_message_id, card)

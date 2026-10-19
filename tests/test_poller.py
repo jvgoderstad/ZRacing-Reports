@@ -794,9 +794,21 @@ async def test_a_group_ride_stores_no_field_and_ranks_nothing(store, config):
     ride = replace(detection(started_at=started), race_type="Group ride")
     provider = FieldProvider(detections=[ride],
                              results={("4488123", 1001): make_result(started_at=started)})
-    await Poller(provider, store, FakePublisher(), config).run_cycle()
+    publisher = FakePublisher()
+    report = await Poller(provider, store, publisher, config).run_cycle()
     assert provider.field_calls == []
-    assert store.get_result("4488123", 1001).result.race_type == "Group ride"
+    assert publisher.posted == [] and report.posted == 0  # stored, never carded
+    stored = store.get_result("4488123", 1001)
+    assert stored.result.race_type == "Group ride" and stored.result.is_final
+
+
+async def test_an_uncarded_group_ride_is_not_carded_on_a_recheck(store, config, members):
+    ride = make_result(started_at=past(1), race_type="Group ride")
+    stored = store.save_result(StoredResult(result=ride, member=members[0]))
+    poller, _, publisher = make_poller(store, config,
+                                       results={("4488123", 1001): make_result()})
+    await poller.recheck(stored)
+    assert publisher.posted == []
 
 
 async def test_field_rows_already_stored_for_a_group_ride_are_left_out(store, config, members):
