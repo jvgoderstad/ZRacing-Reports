@@ -15,6 +15,7 @@ def test_race_type_from_format_tags_and_name():
     assert labels.race_type("TYPE_RACE TYPE_TIME_TRIAL", "Zwift TT Club") == "Time trial"
     assert labels.race_type("TYPE_RACE", "SISU Tour - Stage 1 (iTT)") == "Time trial"
     assert labels.race_type("TYPE_RACE", "ZRL Race 3 - TTT") == "Team time trial"
+    assert labels.race_type("TYPE_TEAM_TIME_TRIAL", "Zwift Racing League") == "Team time trial"
     assert labels.race_type("TYPE_RACE", "Zwift Crit Racing Club - Castle Crit") == "Crit"
     assert labels.race_type("TYPE_RACE", "Stage 2 - Race - Tour of Watopia") == ""
     assert labels.race_type("TYPE_RACE", "WTRL - Triad Cup - R1/3 - by TT1") == ""

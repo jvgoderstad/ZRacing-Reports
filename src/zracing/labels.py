@@ -34,7 +34,7 @@ def race_type(tags: str | None, title: str = "") -> str:
     found = set(str(tags or "").upper().split())
     if "TYPE_RIDE" in found and "TYPE_RACE" not in found:
         return GROUP_RIDE
-    if _TTT.search(title):
+    if "TYPE_TEAM_TIME_TRIAL" in found or _TTT.search(title):
         return TEAM_TIME_TRIAL
     if "TYPE_TIME_TRIAL" in found or _TT.search(title):
         return TIME_TRIAL

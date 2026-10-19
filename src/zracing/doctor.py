@@ -295,8 +295,10 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         report.add("", f"  {detection.race_id:>8}  {when}  {detection.event_title[:44]}{age}")
     _fields(report, rows[0], detections[0].race_id if detections else None)
     _formats(report, rows)
-    if detections:
-        _segments(report, detections[0].race_id)
+    for kind in ("", "Group ride"):
+        latest = next((d for d in detections if (d.race_type or "") == kind), None)
+        if latest:
+            _segments(report, latest.race_id, kind or "race")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
@@ -332,22 +334,32 @@ def _fields(report: Report, profile_row: dict, race_id: str | None) -> None:
         report.add("", f"  race row course hints: {hints(rows[0])}")
 
 
-def _segments(report: Report, race_id: str) -> None:
-    """The shape of a race's segment data (KOMs and sprints): its sprint
-    results and the named primes, keys and a sample, never a whole payload."""
+def _segments(report: Report, race_id: str, kind: str) -> None:
+    """The shape of an event's segment data (KOMs and sprints): a sample
+    rider's segment fields and the named primes, never a whole payload."""
     from zracing.providers.zwiftpower import _fetch_json
 
-    urls = {
-        "sprints": f"https://zwiftpower.com/api3.php?do=event_sprints&zid={race_id}",
-        "primes": f"https://zwiftpower.com/cache3/primes/{race_id}.json",
-    }
-    for label, url in urls.items():
+    api = "https://zwiftpower.com/api3.php?do="
+    try:
+        rows = _fetch_json(f"{api}event_sprints&zid={race_id}").get("data") or []
+    except Exception as exc:
+        report.add(WARN, f"sprints for {kind} {race_id}: {_short(exc)}")
+        rows = []
+    report.add("", f"  {kind} {race_id} sprints: {len(rows)} riders")
+    if rows and isinstance(rows[0], dict):
+        row = rows[0]
+        report.add("", f"  sprint row fields: {', '.join(sorted(row))}")
+        for key in ("msec", "watts", "wkg"):
+            report.add("", f"  sprint row {key}: {_sketch(row.get(key))[:300]}")
+    category = str(rows[0].get("category") or "A") if rows else "A"
+    for prime_type in ("msec", "elapsed"):
+        url = f"{api}event_primes&zid={race_id}&category={category}&prime_type={prime_type}"
         try:
             payload = _fetch_json(url)
         except Exception as exc:
-            report.add(WARN, f"{label} for race {race_id}: {_short(exc)}")
+            report.add(WARN, f"primes {prime_type} for {kind} {race_id}: {_short(exc)}")
             continue
-        report.add("", f"  {label} top-level: {_sketch(payload)[:400]}")
+        report.add("", f"  primes {category}/{prime_type}: {_sketch(payload)[:500]}")
 
 
 PRIVATE = {"name", "tname", "age", "weight", "height", "w"}
