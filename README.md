@@ -275,7 +275,8 @@ merges wrongly is a one-line fix.
 - **KOMs and sprints** come from ZwiftPower's segment results: every rider's
   time on every segment of an event, races and group rides alike. The poller
   keeps the members' times (`segment_efforts`) and each segment's name once
-  (`segments`); `/segments` shows the all-time board and race cards say when a
+  (`segments`), as a KOM, a sprint or a plain segment by its name or, failing
+  that, zwift-data's segment list (MIT); `/segments` shows the all-time board and race cards say when a
   member set a new group KOM or sprint record, a top-three time or a PB. For
   events stored before this, run **import history** with `what` set to
   `segments` (`days` 0 for all).

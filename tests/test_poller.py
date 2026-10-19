@@ -872,3 +872,12 @@ async def test_group_rides_count_for_segments_and_the_import_skips_done_events(
     rerun = SegmentProvider()
     assert await Poller(rerun, store, FakePublisher(), config).import_segments(0) == 0
     assert rerun.effort_calls == []
+
+
+async def test_the_segment_import_reclassifies_stored_segments(store, config):
+    from zracing.models import Segment
+
+    store.save_segments([Segment(5, "The Clyde Kicker", "Sprint"),
+                         Segment(6, "Champs-Élysées Lap", "KOM")])
+    await Poller(SegmentProvider(), store, FakePublisher(), config).import_segments(0)
+    assert store.segments()[5].kind == "KOM" and store.segments()[6].kind == ""

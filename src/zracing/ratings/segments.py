@@ -6,15 +6,22 @@ poller keeps the members' times; the boards are all-time, ranked on time, the
 way a segment leaderboard is. Group rides count here even though they count
 for nothing else: a KOM is a KOM.
 
-A segment is a KOM or a sprint by its name when the name says so, else by how
-long it takes: under a minute is a sprint.
+A segment is a KOM or a sprint by its name when the name says so, else by
+the zwift-data package's type for it (climb, sprint, or a plain segment such as
+a lap; MIT, data/LICENSE-zwift-data.txt), matched on the name without accents,
+punctuation or direction, else by how long it takes: under a minute is a sprint.
 """
 
 from __future__ import annotations
 
+import json
+import re
+import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
 from statistics import median
 
 from zracing.models import Member, Segment, SegmentEffort, StoredResult
@@ -26,13 +33,40 @@ MAX_NOTES = 3
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
+TABLE = Path(__file__).resolve().parent.parent / "data" / "segments.json"
+TYPES = {"climb": KOM, "sprint": SPRINT, "segment": ""}
+_NOISE = re.compile(r"\b(rev|reverse|forward|fwd|short|kom|qom|sprint|the)\b")
+
+
+def _key(name: str) -> str:
+    """A name without accents, punctuation, direction or kind: what ZwiftPower
+    and zwift-data agree on."""
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    plain = re.sub(r"[^a-z0-9 ]+", " ", plain)
+    return " ".join(_NOISE.sub(" ", plain).split())
+
+
+@lru_cache(maxsize=1)
+def _known() -> dict[str, str]:
+    """zwift-data's kind by name key; a key two kinds share is no answer."""
+    found: dict[str, set[str]] = {}
+    for name, kind in json.loads(TABLE.read_text()):
+        found.setdefault(_key(name), set()).add(TYPES.get(kind, ""))
+    return {k: kinds.pop() for k, kinds in found.items() if len(kinds) == 1 and k}
+
+
 def kind_for(name: str, seconds: Iterable[float] = ()) -> str:
-    """KOM or Sprint, from the name when it says, else from the times."""
+    """KOM, Sprint or "" (a lap or plain segment): from the name when it says,
+    else from zwift-data, else from the times."""
     lowered = name.lower()
     if "sprint" in lowered:
         return SPRINT
     if any(word in lowered for word in ("kom", "qom", "climb")):
         return KOM
+    if re.search(r"\blap\b", lowered):
+        return ""
+    if (key := _key(name)) in _known():
+        return _known()[key]
     times = list(seconds)
     if not times:
         return ""

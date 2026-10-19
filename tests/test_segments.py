@@ -39,6 +39,10 @@ def test_kom_or_sprint_by_name_else_by_length():
     assert kind_for("Titans Grove Forward", [255.2, 240.0]) == "KOM"
     assert kind_for("Fuego Flats Short", [34.6]) == "Sprint"
     assert kind_for("Somewhere") == ""
+    # zwift-data knows the climbs and laps whose names do not say.
+    assert kind_for("The Clyde Kicker", [32.3]) == "KOM"
+    assert kind_for("Champs-Élysées Lap", [554.8]) == ""
+    assert kind_for("Champs Elysées Rev.", [600.0]) == ""
     assert clock(34.586) == "34.6s" and clock(255.17) == "4:15.2"
 
 

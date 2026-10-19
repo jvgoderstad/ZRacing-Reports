@@ -351,11 +351,27 @@ class Poller:
             log.exception("failed to store segment times for race %s", result.race_id)
             return 0
 
+    async def _reclassify_segments(self) -> None:
+        """Re-decide every stored segment's kind with today's rules: free, no
+        requests, and how an improved rule reaches segments named before it."""
+        segments = await asyncio.to_thread(self.store.segments)
+        if not segments:
+            return
+        times: dict[int, list[float]] = {}
+        for e in await asyncio.to_thread(self.store.efforts):
+            times.setdefault(e.segment_id, []).append(e.seconds)
+        changed = [replace(s, kind=kind) for s in segments.values()
+                   if (kind := kind_for(s.name, times.get(s.id, []))) != s.kind]
+        if changed:
+            await asyncio.to_thread(self.store.save_segments, changed)
+            log.info("reclassified %d segments", len(changed))
+
     async def import_segments(self, days: int, budget_s: float | None = None) -> int:
         """Store the members' segment times for every stored event from the last
         `days` (0 is all), races and group rides, skipping events already done.
         One ZwiftPower request per event, plus one per event with a new segment."""
         started = time.monotonic()
+        await self._reclassify_segments()
         start = cutoff(days) or datetime(1970, 1, 1, tzinfo=UTC)
         have = await asyncio.to_thread(self.store.effort_race_ids)
         events: dict[str, RaceResult] = {}
