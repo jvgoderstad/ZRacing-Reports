@@ -294,6 +294,7 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
             age = "  ← inside the backfill window, would be carded"
         report.add("", f"  {detection.race_id:>8}  {when}  {detection.event_title[:44]}{age}")
     _fields(report, rows[0], detections[0].race_id if detections else None)
+    _formats(report, rows)
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
@@ -327,6 +328,17 @@ def _fields(report: Report, profile_row: dict, race_id: str | None) -> None:
     if rows and isinstance(rows[0], dict):
         report.add("", f"  race row fields: {', '.join(sorted(rows[0]))}")
         report.add("", f"  race row course hints: {hints(rows[0])}")
+
+
+def _formats(report: Report, rows: list[dict]) -> None:
+    """Every race format tag (`f_t`) in the rider's log, with an example event:
+    what decides how a race is labelled."""
+    seen: dict[str, list] = {}
+    for row in rows:
+        tag = " ".join(sorted(set(str(row.get("f_t") or "").split()))) or "(none)"
+        seen.setdefault(tag, []).append(str(row.get("event_title") or "")[:40])
+    for tag, titles in sorted(seen.items(), key=lambda kv: -len(kv[1])):
+        report.add("", f"  format {tag}: {len(titles)} races, e.g. {titles[0]!r}")
 
 
 def _short(exc: object) -> str:
