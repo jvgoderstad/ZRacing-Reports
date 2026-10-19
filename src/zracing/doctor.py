@@ -359,7 +359,9 @@ def _segments(report: Report, race_id: str, kind: str) -> None:
         except Exception as exc:
             report.add(WARN, f"primes {prime_type} for {kind} {race_id}: {_short(exc)}")
             continue
-        report.add("", f"  primes {category}/{prime_type}: {_sketch(payload)[:500]}")
+        segments = [(seg.get("sprint_id"), seg.get("lap"), seg.get("name"))
+                     for seg in payload.get("data") or [] if isinstance(seg, dict)]
+        report.add("", f"  primes {category}/{prime_type}: {segments}"[:600])
 
 
 PRIVATE = {"name", "tname", "age", "weight", "height", "w"}
