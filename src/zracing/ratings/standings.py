@@ -24,6 +24,8 @@ class Standing:
     wins: int = 0
     podiums: int = 0
     best_position: int | None = None
+    best_category: str = ""
+    """The category of the best finish."""
 
     @property
     def sort_key(self) -> tuple[float, int, int]:
@@ -50,6 +52,8 @@ def standings(members: list[Member], results: list[StoredResult]) -> list[Standi
         if not scored:
             continue
         places = [p for r in scored if (p := position(r))]
+        best = min(((p, r) for r in scored if (p := position(r))), key=lambda pr: pr[0],
+                   default=None)
         table.append(
             Standing(
                 member=member,
@@ -59,10 +63,16 @@ def standings(members: list[Member], results: list[StoredResult]) -> list[Standi
                 wins=sum(p == 1 for p in places),
                 podiums=sum(p <= 3 for p in places),
                 best_position=min(places, default=None),
+                best_category=best[1].category if best else "",
             )
         )
     table.sort(key=lambda standing: standing.sort_key)
     return table
+
+
+def mixed_categories(table: list[Standing]) -> bool:
+    """Whether the best finishes in this table came from different categories."""
+    return len({s.best_category for s in table if s.best_category}) > 1
 
 
 def _velo_gained(results: list[RaceResult]) -> float | None:

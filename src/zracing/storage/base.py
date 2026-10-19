@@ -36,11 +36,15 @@ class Store(Protocol):
         """Flag one result for re-check on the next cycle. False if unknown."""
         ...
 
-    def races_without_route(self) -> set[str]:
-        """Race ids stored with no route yet."""
+    def races_missing_meta(self) -> dict[str, tuple[bool, bool]]:
+        """Race ids stored without a route or a race type yet, each with
+        (route missing, race type missing)."""
         ...
 
-    def set_race_route(self, race_id: str, route: str, distance_km: float | None) -> None: ...
+    def set_race_meta(self, race_id: str, route: str | None, distance_km: float | None,
+                      race_type: str | None) -> None:
+        """Fill in what is given; None leaves a field as it is."""
+        ...
 
     # everyone's power in the members' races: the style percentiles' population
     def save_field(self, powers: list[FieldPower]) -> None: ...

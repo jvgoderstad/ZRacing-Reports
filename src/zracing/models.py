@@ -72,6 +72,7 @@ class RaceDetection:
     category: str = ""
     route: str | None = None
     distance_km: float | None = None
+    race_type: str | None = None
     source: str = "zwiftpower"
 
 
@@ -86,6 +87,8 @@ class RaceResult:
     event_title: str = ""
     route: str | None = None
     distance_km: float | None = None
+    race_type: str | None = None
+    """"Group ride", "Time trial", "Crit"…; "" for a plain race (see labels.py)."""
     started_at: datetime | None = None
     category: str = ""
 
@@ -163,6 +166,7 @@ FILL_ONLY_FIELDS = frozenset(
         "event_title",
         "route",
         "distance_km",
+        "race_type",
         "started_at",
         "category",
     }
@@ -185,6 +189,7 @@ SOURCE_FIELDS: dict[str, tuple[str, ...]] = {
         "event_title",
         "route",
         "distance_km",
+        "race_type",
         "started_at",
         "category",
         "position_cat",

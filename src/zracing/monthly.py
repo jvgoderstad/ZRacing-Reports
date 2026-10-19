@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from zracing import labels
 from zracing.models import Member, RaceResult, StoredResult
 from zracing.ratings.records import CURVE, counts, earlier, position, power_counts, race_wkg
 
@@ -85,8 +86,10 @@ def monthly_data(members: Iterable[Member], history: Iterable[StoredResult],
     if placed:
         place, stored = min(placed, key=lambda item: (item[0], item[1].result.started_at))
         title = stored.result.event_title or f"race {stored.race_id}"
+        shown = labels.place(place, stored.result.category,
+                             labels.mixed(s.result for s in month), sep=" Cat ")
         data.awards.append(Award("Best finish", name[stored.result.zwift_id],
-                                 f"P{place} · {title}"))
+                                 f"{shown} · {title}"))
 
     # Biggest W/kg gain
     gains = []

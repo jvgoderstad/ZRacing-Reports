@@ -51,6 +51,7 @@ CARD_FIELDS = (
     "event_title",
     "route",
     "distance_km",
+    "race_type",
     "category",
 )
 

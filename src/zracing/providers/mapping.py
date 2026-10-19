@@ -25,7 +25,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from zracing import routes
+from zracing import labels, routes
 from zracing.models import FieldPower, Flag, RaceDetection, RaceResult, Status
 
 # Review markers, in the order they should be reported. `flag` is deliberately
@@ -160,6 +160,8 @@ def detection_from_profile_row(row: dict[str, Any], zwift_id: int) -> RaceDetect
         category=category_letter(row),
         route=route.label if (route := routes.lookup(unwrap(row.get("rt")))) else None,
         distance_km=as_float(row.get("distance")) or None,
+        race_type=labels.race_type(unwrap(row.get("f_t")),
+                                   str(unwrap(row.get("event_title")) or "")),
     )
 
 

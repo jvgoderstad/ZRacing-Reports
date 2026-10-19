@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from zracing import labels
 from zracing.models import Flag, RaceResult, Status, StoredResult
 from zracing.ratings.records import position
 from zracing.ratings.standings import beat_line
@@ -126,6 +127,8 @@ def _subtitle(result: RaceResult) -> str:
     bits = []
     if result.category:
         bits.append(f"Cat {result.category}")
+    if result.race_type:
+        bits.append(result.race_type)
     if result.distance_km:
         bits.append(f"{result.distance_km:.1f} km")
     if result.started_at:
@@ -300,6 +303,8 @@ class DigestRow:
     races: int
     points: float
     best: int | None
+    category: str = ""
+    """The category of the best finish."""
 
 
 def render_digest(
@@ -311,8 +316,10 @@ def render_digest(
     podiums: list[str],
     pbs: list[str],
     group_races: int,
+    mixed: bool = False,
 ) -> Card:
-    """The Monday recap of the week before."""
+    """The Monday recap of the week before. `mixed`: the week's races came from
+    more than one category, so each best finish says which."""
     total = sum(row.races for row in rows)
     summary = f"    {_plural(total, 'race')} by {_plural(len(rows), 'rider')}"
     if group_races:
@@ -321,7 +328,7 @@ def render_digest(
     for row in sorted(rows, key=lambda r: (-r.races, -r.points)):
         bits = [_plural(row.races, "race")]
         if row.best:
-            bits.append(f"best P{row.best}")
+            bits.append("best " + labels.place(row.best, row.category, mixed, sep=" Cat "))
         if row.points:
             bits.append(f"{row.points:+.0f} pts")
         lines.append(f"    {row.name[:14]:<15}" + " · ".join(bits))

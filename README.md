@@ -265,6 +265,12 @@ merges wrongly is a one-line fix.
   rode for 20 minutes beside the member's own number, and a line when one of
   the member's durations ranked near the top of the category that day ("Best 5s
   in Cat C"). Both come from the stored field, at no extra request.
+- **Race type and category labels** appear only where they tell you something:
+  group rides, time trials, team time trials and crits are labelled on race
+  cards, group cards and `/profile` (ZwiftPower's format tags, plus the event
+  name for crits and TTTs; a plain race gets no label). A placing carries its
+  category when the placings beside it came from different categories, on the
+  weekly recap, monthly awards, `/standings`, `/records`, `/profile` and `/h2h`.
 - **Routes** come from the route id on the rider's ZwiftPower race log, named
   through a bundled table from [zwift-data](https://github.com/andipaetzold/zwift-data)
   (MIT). Each poll fills in stored races that have none.

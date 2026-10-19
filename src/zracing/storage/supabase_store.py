@@ -104,6 +104,7 @@ class SupabaseStore:
             "name": result.event_title,
             "route": result.route,
             "distance_km": result.distance_km,
+            "race_type": result.race_type,
             "started_at": _iso(result.started_at),
             "category": result.category,
         }
@@ -265,6 +266,7 @@ class SupabaseStore:
             zwift_id=member.zwift_id,
             event_title=race.get("name") or "",
             route=race.get("route"),
+            race_type=race.get("race_type"),
             distance_km=race.get("distance_km"),
             started_at=_dt(race.get("started_at")),
             category=race.get("category") or "",
@@ -307,23 +309,31 @@ class SupabaseStore:
             recheck_requested=bool(row.get("recheck_requested")),
         )
 
-    def races_without_route(self) -> set[str]:
-        ids: list[str] = []
+    def races_missing_meta(self) -> dict[str, tuple[bool, bool]]:
+        rows: list[dict] = []
         while True:
             page = (
-                self._db.table("races").select("zwift_event_id").is_("route", "null")
-                .order("id").range(len(ids), len(ids) + self.PAGE - 1).execute().data
+                self._db.table("races").select("zwift_event_id, route, race_type")
+                .or_("route.is.null,race_type.is.null")
+                .order("id").range(len(rows), len(rows) + self.PAGE - 1).execute().data
             ) or []
-            ids.extend(str(row["zwift_event_id"]) for row in page)
+            rows.extend(page)
             if len(page) < self.PAGE:
                 break
-        return set(ids)
+        return {str(r["zwift_event_id"]): (not r.get("route"), r.get("race_type") is None)
+                for r in rows}
 
-    def set_race_route(self, race_id: str, route: str, distance_km: float | None) -> None:
-        payload: dict[str, Any] = {"route": route}
+    def set_race_meta(self, race_id: str, route: str | None, distance_km: float | None,
+                      race_type: str | None) -> None:
+        payload: dict[str, Any] = {}
+        if route:
+            payload["route"] = route
         if distance_km:
             payload["distance_km"] = distance_km
-        self._db.table("races").update(payload).eq("zwift_event_id", str(race_id)).execute()
+        if race_type is not None:
+            payload["race_type"] = race_type
+        if payload:
+            self._db.table("races").update(payload).eq("zwift_event_id", str(race_id)).execute()
 
     # -- field --------------------------------------------------------------
 

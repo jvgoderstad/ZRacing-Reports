@@ -777,3 +777,13 @@ async def test_a_new_card_says_what_it_took_in_its_category(store, config):
     await Poller(provider, store, publisher, config).run_cycle()
     lines = publisher.posted[0].lines
     assert any(line.strip().startswith("📊 Cat B winner") for line in lines)
+
+
+async def test_stored_races_get_their_race_type_too(store, config, members):
+    old = make_result(race_id="1", started_at=past(30), is_final=True, status=Status.FINAL)
+    store.save_result(StoredResult(result=old, member=members[0], discord_message_id=7))
+    typed = replace(detection(race_id="1", started_at=past(30)), race_type="Time trial")
+    poller, _, _ = make_poller(store, config, detections=[typed])
+    await poller.run_cycle()
+    result = store.get_result("1", 1001).result
+    assert result.race_type == "Time trial" and result.route == "Watopia Figure 8"
