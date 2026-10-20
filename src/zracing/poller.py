@@ -175,6 +175,15 @@ class Poller:
             # Group rides are stored for /profile's history, never carded.
             if stored is not None and is_race(stored.result):
                 fresh.append(stored)
+            if stored is not None:
+                # Every member's race list on ZwiftPower updates on its own
+                # clock, but the result page fetched just now has them all.
+                # Teammates in it are stored now, from the same cached page,
+                # so their cards come in this cycle rather than a later one.
+                for mate in await self._teammates(members, member, detection):
+                    if is_race(mate.result):
+                        fresh.append(mate)
+                    report.detections += 1
 
         for stored in fresh:
             try:
@@ -191,6 +200,29 @@ class Poller:
                 history_key(zwift_id),
                 {"imported": now.isoformat(), "days": self.config.history_days},
             )
+
+    async def _teammates(self, members: list[Member], member: Member,
+                         detection: RaceDetection) -> list[StoredResult]:
+        """The other members in a race just fetched who are not stored yet.
+        No extra request: the provider still holds the page it just fetched."""
+        found = []
+        for other in members:
+            if other.zwift_id == member.zwift_id:
+                continue
+            existing = await asyncio.to_thread(self.store.get_result, detection.race_id,
+                                               other.zwift_id)
+            if existing is not None:
+                continue
+            try:
+                stored = await self._store_new(other, replace(detection,
+                                                              zwift_id=other.zwift_id))
+            except Exception:
+                log.exception("failed to store teammate %s in race %s", other.display_name,
+                              detection.race_id)
+                continue
+            if stored is not None:
+                found.append(stored)
+        return found
 
     async def _members_to_import(self, members: list[Member]) -> set[int]:
         if self.config.history_days <= 0:
@@ -268,6 +300,23 @@ class Poller:
             except Exception:
                 report.errors += 1
                 log.exception("re-check failed for race %s", stored.race_id)
+                continue
+            # The re-check just fetched the whole result page: any member in it
+            # who is still missing (their own race list lagging) is carded now,
+            # while the race is recent enough to card at all.
+            window = utcnow() - timedelta(hours=self.config.backfill_window_hours)
+            if not stored.result.started_at or stored.result.started_at < window:
+                continue
+            members = await asyncio.to_thread(self.store.list_members)
+            for mate in await self._teammates(members, stored.member,
+                                              _detection_of(stored.result)):
+                report.detections += 1
+                if is_race(mate.result):
+                    try:
+                        await self._post(mate, report)
+                    except Exception:
+                        report.errors += 1
+                        log.exception("failed to card race %s", mate.race_id)
 
     async def recheck(
         self, stored: StoredResult, report: CycleReport | None = None
@@ -692,6 +741,15 @@ class Poller:
             WATCHDOG_KEY,
             {"dead_cycles": dead_cycles, "alerted": alerted},
         )
+
+
+def _detection_of(result: RaceResult) -> RaceDetection:
+    """A stored result's race, as detection would have seen it."""
+    return RaceDetection(
+        race_id=result.race_id, zwift_id=result.zwift_id, event_title=result.event_title,
+        started_at=result.started_at, category=result.category, route=result.route,
+        distance_km=result.distance_km, race_type=result.race_type,
+    )
 
 
 def _with_detection_metadata(result: RaceResult, detection: RaceDetection) -> RaceResult:

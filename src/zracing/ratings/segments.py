@@ -135,9 +135,13 @@ def notes(zwift_id: int, race_id: str, started_at: datetime | None,
         name = label(seg, sid)
         before = [e for e in efforts if e.segment_id == sid and e.race_id != race_id
                   and (e.started_at or EPOCH) < when]
+        # Members in the same event rode it at the same moment: a teammate who
+        # was faster in this race holds the record, not whoever's card it is.
+        rivals = [e for e in efforts if e.segment_id == sid and e.race_id == race_id
+                  and e.zwift_id != zwift_id]
         if before:
             record = min(before, key=lambda e: e.seconds)
-            if mine.seconds < record.seconds:
+            if mine.seconds < record.seconds and all(mine.seconds <= e.seconds for e in rivals):
                 holder = names.get(record.zwift_id, "someone")
                 found.append((0, f"👑 New {what} on {name}: {clock(mine.seconds)} "
                                  f"(was {holder} {clock(record.seconds)})"))

@@ -70,3 +70,13 @@ def test_card_lines_for_a_record_a_top_three_time_and_a_pb():
     assert pb == ["PB on Titans Grove Forward: 4:25.0 (−5.0s)"]
     first = notes(1001, "1", RACE_START, [effort(A, "1", 270)], segs, [A, B, C])
     assert first == []  # nothing to beat yet
+
+
+def test_no_record_when_a_teammate_was_faster_in_the_same_race():
+    segs = {38: Segment(38, "The Hill KOM", "KOM")}
+    old = [effort(B, "1", 71.9)]
+    race = [effort(A, "2", 63.9, days=7), effort(C, "2", 61.6, days=7)]
+    mine = notes(1001, "2", RACE_START + timedelta(days=7), [*old, *race], segs, [A, B, C])
+    assert not any("New group" in line for line in mine)
+    theirs = notes(1003, "2", RACE_START + timedelta(days=7), [*old, *race], segs, [A, B, C])
+    assert theirs == ["👑 New group KOM on The Hill KOM: 1:01.6 (was sondre 1:11.9)"]
