@@ -881,3 +881,25 @@ async def test_the_segment_import_reclassifies_stored_segments(store, config):
                          Segment(6, "Champs-Élysées Lap", "KOM")])
     await Poller(SegmentProvider(), store, FakePublisher(), config).import_segments(0)
     assert store.segments()[5].kind == "KOM" and store.segments()[6].kind == ""
+
+
+async def test_teammates_in_a_fetched_race_are_carded_in_the_same_cycle(store, config):
+    """Only one member's race list shows the race yet; the result page has both."""
+    started = utcnow() - timedelta(hours=1)
+    provider = FakeProvider(
+        detections=[detection(started_at=started)],  # only 1001's list has it
+        results={("4488123", 1001): make_result(started_at=started),
+                 ("4488123", 1002): make_result(zwift_id=1002, started_at=started,
+                                                position_cat=6)},
+    )
+    publisher = FakePublisher()
+    report = await Poller(provider, store, publisher, config).run_cycle()
+    assert report.posted == 2 and report.group_cards == 1  # two cards and a group card
+    assert store.get_result("4488123", 1002) is not None
+
+    # When 1002's own list catches up, nothing is carded twice.
+    provider.detections = [detection(started_at=started),
+                           detection(zwift_id=1002, started_at=started)]
+    again = FakePublisher()
+    await Poller(provider, store, again, config).run_cycle()
+    assert again.posted == []

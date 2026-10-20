@@ -175,6 +175,15 @@ class Poller:
             # Group rides are stored for /profile's history, never carded.
             if stored is not None and is_race(stored.result):
                 fresh.append(stored)
+            if stored is not None:
+                # Every member's race list on ZwiftPower updates on its own
+                # clock, but the result page fetched just now has them all.
+                # Teammates in it are stored now, from the same cached page,
+                # so their cards come in this cycle rather than a later one.
+                for mate in await self._teammates(members, member, detection):
+                    if is_race(mate.result):
+                        fresh.append(mate)
+                    report.detections += 1
 
         for stored in fresh:
             try:
@@ -191,6 +200,29 @@ class Poller:
                 history_key(zwift_id),
                 {"imported": now.isoformat(), "days": self.config.history_days},
             )
+
+    async def _teammates(self, members: list[Member], member: Member,
+                         detection: RaceDetection) -> list[StoredResult]:
+        """The other members in a race just fetched who are not stored yet.
+        No extra request: the provider still holds the page it just fetched."""
+        found = []
+        for other in members:
+            if other.zwift_id == member.zwift_id:
+                continue
+            existing = await asyncio.to_thread(self.store.get_result, detection.race_id,
+                                               other.zwift_id)
+            if existing is not None:
+                continue
+            try:
+                stored = await self._store_new(other, replace(detection,
+                                                              zwift_id=other.zwift_id))
+            except Exception:
+                log.exception("failed to store teammate %s in race %s", other.display_name,
+                              detection.race_id)
+                continue
+            if stored is not None:
+                found.append(stored)
+        return found
 
     async def _members_to_import(self, members: list[Member]) -> set[int]:
         if self.config.history_days <= 0:
