@@ -209,11 +209,7 @@ def result_from_result_row(
         np=as_int(row.get("np")),
         peak_20m=as_int(row.get("w1200")),
         peak_5m=as_int(row.get("w300")),
-        peak_1m=as_int(row.get("w60")),
-        peak_5s=as_int(row.get("w5")),
-        peak_15s=as_int(row.get("w15")),
-        peak_30s=as_int(row.get("w30")),
-        peak_2m=as_int(row.get("w120")),
+        **short_peaks(row),
         avg_hr=as_int(row.get("avg_hr")) or None,
         max_hr=as_int(row.get("max_hr")) or None,
         weight_kg=weight,
@@ -242,11 +238,7 @@ def field_power_from_row(
         zwift_id=zwift_id,
         started_at=started_at,
         weight_kg=weight,
-        peak_5s=as_int(row.get("w5")) or None,
-        peak_15s=as_int(row.get("w15")) or None,
-        peak_30s=as_int(row.get("w30")) or None,
-        peak_1m=as_int(row.get("w60")) or None,
-        peak_2m=as_int(row.get("w120")) or None,
+        **short_peaks(row),
         peak_5m=as_int(row.get("w300")) or None,
         peak_20m=peak_20m,
         category=category_letter(row),
@@ -287,6 +279,21 @@ def segment_names(payload: dict[str, Any]) -> dict[int, str]:
         if isinstance(seg, dict) and (sid := as_int(seg.get("sprint_id"))) and seg.get("name"):
             names[sid] = str(seg["name"]).strip()
     return names
+
+
+SHORT_PEAKS = {"peak_5s": "w5", "peak_15s": "w15", "peak_30s": "w30", "peak_1m": "w60",
+               "peak_2m": "w120"}
+
+
+def short_peaks(row: dict[str, Any]) -> dict[str, int | None]:
+    """The 5s to 2m peaks, or none of them while ZwiftPower is still working
+    on the race: until it has, it repeats one number in all five (for every
+    rider in the race), which no real power curve does."""
+    peaks = {name: as_int(row.get(key)) or None for name, key in SHORT_PEAKS.items()}
+    values = list(peaks.values())
+    if all(values) and len(set(values)) == 1:
+        return dict.fromkeys(peaks)
+    return peaks
 
 
 def find_rider_row(rows: list[dict[str, Any]], zwift_id: int) -> dict[str, Any] | None:

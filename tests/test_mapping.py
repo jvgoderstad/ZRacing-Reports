@@ -152,3 +152,21 @@ def test_no_weight_no_power_or_a_flagged_file_never_counts():
     for row in (RESULT_ROW | {"weight": [0, 0]}, RESULT_ROW | {"w1200": [0, 0]},
                 RESULT_ROW | {"w300": [900, 1]}, RESULT_ROW | {"zwid": None}):
         assert mapping.field_power_from_row(row, race_id="9", started_at=None) is None
+
+
+def test_a_flat_short_curve_is_not_power_yet():
+    """Before ZwiftPower processes a race it repeats one number from 5s to 2m."""
+    flat = RESULT_ROW | {key: [259, 0] for key in ("w5", "w15", "w30", "w60", "w120")}
+    result = mapping.result_from_result_row(flat, race_id="1", zwift_id=1001)
+    curve = (result.peak_5s, result.peak_15s, result.peak_30s, result.peak_1m, result.peak_2m)
+    assert curve == (None,) * 5
+    assert (result.peak_5m, result.peak_20m) == (348, 291)
+
+    field = mapping.field_power_from_row(flat, race_id="1", started_at=None)
+    assert (field.peak_5s, field.peak_2m, field.peak_20m) == (None, None, 291)
+
+
+def test_a_partly_equal_short_curve_is_kept():
+    row = RESULT_ROW | {"w5": [512, 0], "w15": [512, 0]}
+    result = mapping.result_from_result_row(row, race_id="1", zwift_id=1001)
+    assert (result.peak_5s, result.peak_15s, result.peak_2m) == (512, 512, 420)

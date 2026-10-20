@@ -715,6 +715,19 @@ async def test_a_new_race_stores_its_field_and_rebuilds_the_population(store, co
     assert await again.rebuild_population() is None
 
 
+async def test_a_recheck_stores_the_field_again(store, config, members):
+    """ZwiftPower fills the short power in later; the re-check picks it up."""
+    started = utcnow() - timedelta(hours=9)
+    result = make_result(started_at=started)
+    store.save_result(StoredResult(result=result, member=members[0], discord_message_id=7,
+                                   posted_at=started, last_checked_at=started))
+    provider = FieldProvider(results={("4488123", 1001): result})
+    poller = Poller(provider, store, FakePublisher(), config)
+    poller._field_saved.add("4488123")  # stored when the race came in
+    await poller.recheck(store.get_result("4488123", 1001))
+    assert provider.field_calls == ["4488123"]
+
+
 async def test_import_field_fills_in_stored_races_once(store, config, members):
     for race_id in ("1", "2"):
         store.save_result(StoredResult(result=make_result(race_id=race_id, started_at=past(3)),

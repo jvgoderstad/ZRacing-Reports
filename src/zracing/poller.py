@@ -330,6 +330,11 @@ class Poller:
         fresh = await asyncio.to_thread(self.provider.fetch_result, stored.race_id, stored.member)
         updated, changed = apply_revision(stored, fresh, self.config)
         report.rechecked += 1
+        if fresh is not None and is_race(updated.result):
+            # The field's numbers settle too (ZwiftPower fills in the short
+            # power later): store them again from the page just fetched.
+            self._field_saved.discard(stored.race_id)
+            await self._save_field(stored.race_id, updated.result.started_at)
 
         if updated.discord_message_id is None:
             # Stored but never carded — the first post failed. This is the
