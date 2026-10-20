@@ -903,3 +903,18 @@ async def test_teammates_in_a_fetched_race_are_carded_in_the_same_cycle(store, c
     again = FakePublisher()
     await Poller(provider, store, again, config).run_cycle()
     assert again.posted == []
+
+
+async def test_a_recheck_cards_teammates_whose_race_lists_lag(store, config, members):
+    started = utcnow() - timedelta(hours=3)
+    mine = make_result(started_at=started)
+    store.save_result(StoredResult(result=mine, member=members[0], discord_message_id=7,
+                                   posted_at=started))
+    provider = FakeProvider(results={
+        ("4488123", 1001): mine,
+        ("4488123", 1002): make_result(zwift_id=1002, started_at=started, position_cat=6),
+    })
+    publisher = FakePublisher()
+    await Poller(provider, store, publisher, config).run_cycle()
+    assert store.get_result("4488123", 1002).discord_message_id is not None
+    assert any("sondre" in card.summary for card in publisher.posted)

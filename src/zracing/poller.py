@@ -300,6 +300,23 @@ class Poller:
             except Exception:
                 report.errors += 1
                 log.exception("re-check failed for race %s", stored.race_id)
+                continue
+            # The re-check just fetched the whole result page: any member in it
+            # who is still missing (their own race list lagging) is carded now,
+            # while the race is recent enough to card at all.
+            window = utcnow() - timedelta(hours=self.config.backfill_window_hours)
+            if not stored.result.started_at or stored.result.started_at < window:
+                continue
+            members = await asyncio.to_thread(self.store.list_members)
+            for mate in await self._teammates(members, stored.member,
+                                              _detection_of(stored.result)):
+                report.detections += 1
+                if is_race(mate.result):
+                    try:
+                        await self._post(mate, report)
+                    except Exception:
+                        report.errors += 1
+                        log.exception("failed to card race %s", mate.race_id)
 
     async def recheck(
         self, stored: StoredResult, report: CycleReport | None = None
@@ -724,6 +741,15 @@ class Poller:
             WATCHDOG_KEY,
             {"dead_cycles": dead_cycles, "alerted": alerted},
         )
+
+
+def _detection_of(result: RaceResult) -> RaceDetection:
+    """A stored result's race, as detection would have seen it."""
+    return RaceDetection(
+        race_id=result.race_id, zwift_id=result.zwift_id, event_title=result.event_title,
+        started_at=result.started_at, category=result.category, route=result.route,
+        distance_km=result.distance_km, race_type=result.race_type,
+    )
 
 
 def _with_detection_metadata(result: RaceResult, detection: RaceDetection) -> RaceResult:
