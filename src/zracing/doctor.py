@@ -303,16 +303,16 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
     _signups(report, {zwift_id})
 
 
-EVENT_LISTS = (
-    "https://zwiftpower.com/cache3/lists/0_zwift_event_list_3.json",
-    "https://zwiftpower.com/cache3/lists/0_zwift_event_list_1.json",
-)
+EVENT_LISTS = ("https://zwiftpower.com/cache3/lists/0_zwift_event_list_3.json",)
 ZWIFT_UPCOMING = "https://us-or-rly101.zwift.com/api/public/events/upcoming"
 
 
 def _signups(report: Report, zwift_ids: set[int]) -> None:
     """Where upcoming events and their sign-ups can be read: ZwiftPower's event
     lists, Zwift's public feed, and one event's sign-up rows (shape only)."""
+    import time
+
+    from zracing.providers.mapping import as_int
     from zracing.providers.zwiftpower import _fetch_json
 
     upcoming: list[str] = []
@@ -328,6 +328,18 @@ def _signups(report: Report, zwift_ids: set[int]) -> None:
         if rows and isinstance(rows[0], dict):
             report.add("", f"  event row: {_sketch(rows[0])[:400]}")
             report.add("", f"  event row fields: {', '.join(sorted(rows[0]))}")
+            report.add("", f"  zwifters: {_sketch(payload.get('zwifters'))[:300]}")
+            times = sorted(as_int(r.get("tm")) or 0 for r in rows)
+            report.add("", f"  starts: {times[0]} .. {times[-1]} (now {int(time.time())})")
+            friendly = [r for r in rows if as_int(r.get("friends")) or r.get("f_list")
+                        or as_int(r.get("tent")) or r.get("tent_list")]
+            report.add("", f"  events with friends signed up: {len(friendly)}")
+            for r in friendly[:4]:
+                report.add("", f"    {r.get('zid')} tm={r.get('tm')} friends={r.get('friends')} "
+                               f"f_list={_sketch(r.get('f_list'))[:160]} "
+                               f"tent={r.get('tent')} tent_list={_sketch(r.get('tent_list'))[:80]}")
+            for key in ("f_t", "signups", "cats", "eid", "rid", "f", "fin", "recur"):
+                report.add("", f"  {key}: {[r.get(key) for r in rows[:4]]}"[:200])
             upcoming += [str(r.get("zid") or r.get("DT_RowId") or "") for r in rows[:3]]
     try:
         import httpx
