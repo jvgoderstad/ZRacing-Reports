@@ -300,6 +300,50 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         latest = next((d for d in detections if (d.race_type or "") == kind), None)
         if latest:
             _segments(report, latest.race_id, kind or "race")
+    _signups(config, report)
+
+
+def _signups(config: Config, report: Report) -> None:
+    """What the sign-up posts run on: the upcoming list, the races on it with
+    followed riders signed up, and which members the Zwift account follows."""
+    from zracing.providers import mapping
+    from zracing.providers.zwiftpower import _fetch_upcoming
+
+    try:
+        rows = _fetch_upcoming().get("data") or []
+    except Exception as exc:
+        report.add(WARN, f"upcoming events: {_short(exc)}")
+        return
+    events = [e for row in rows if isinstance(row, dict)
+              and (e := mapping.upcoming_from_row(row)) is not None]
+    races = [e for e in events if e.is_race]
+    followed = [e for e in races if e.friends]
+    report.add(OK if events else WARN,
+               f"sign-ups: {len(events)} upcoming events, {len(races)} races, "
+               f"{len(followed)} with followed riders signed up")
+    if not config.zwift_follow:
+        report.add(SKIP, "following members on Zwift is off (ZWIFT_FOLLOW)")
+        return
+    try:
+        from zracing.providers.zwift import ZwiftClient
+        from zracing.storage.supabase_store import SupabaseStore
+
+        members = SupabaseStore.connect(config.supabase_url, config.supabase_key).list_members()
+        with ZwiftClient(config.zwiftpower_username, config.zwiftpower_password) as client:
+            client.login()
+            following = client.followees()
+    except Exception as exc:
+        report.add(WARN, f"Zwift follows not checked: {_short(exc)}")
+        return
+    status = {m.display_name: following.get(m.zwift_id, "not followed") for m in members}
+    done = sum(1 for s in status.values() if s == "IS_FOLLOWING")
+    report.add(OK if done == len(members) else WARN,
+               f"the Zwift account follows {done} of {len(members)} members",
+               "" if done == len(members) else
+               "pending ones accept the follow request in the Companion app")
+    for name, state in status.items():
+        if state != "IS_FOLLOWING":
+            report.add("", f"  {name}: {state}")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")

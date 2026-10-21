@@ -21,7 +21,15 @@ from functools import partial
 from typing import Any
 
 from zracing.config import Config
-from zracing.models import FieldPower, Member, RaceDetection, RaceResult, SegmentEffort
+from zracing.models import (
+    FieldPower,
+    Member,
+    RaceDetection,
+    RaceResult,
+    SegmentEffort,
+    Signup,
+    Upcoming,
+)
 from zracing.providers import mapping
 
 log = logging.getLogger(__name__)
@@ -53,6 +61,8 @@ class ZwiftPowerProvider:
         result_fetcher: Callable[[int], dict[str, Any]] | None = None,
         sprints_fetcher: Callable[[int], dict[str, Any]] | None = None,
         primes_fetcher: Callable[[int, str], dict[str, Any]] | None = None,
+        events_fetcher: Callable[[], dict[str, Any]] | None = None,
+        signups_fetcher: Callable[[int], dict[str, Any]] | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._config = config or Config()
@@ -61,6 +71,8 @@ class ZwiftPowerProvider:
         self._result_fetcher = result_fetcher or _fetch_result_payload
         self._sprints_fetcher = sprints_fetcher or _fetch_sprints
         self._primes_fetcher = primes_fetcher or _fetch_primes
+        self._events_fetcher = events_fetcher or _fetch_upcoming
+        self._signups_fetcher = signups_fetcher or _fetch_signups
         self._cache: dict[str, _CacheEntry] = {}
         self._last_request_at = 0.0
         self._consecutive_failures = 0
@@ -134,6 +146,29 @@ class ZwiftPowerProvider:
         powers = (mapping.field_power_from_row(row, race_id=race_id, started_at=started_at)
                   for row in entry.rows)
         return [p for p in powers if p is not None]
+
+    def fetch_upcoming(self) -> list[Upcoming]:
+        """Every event of the next few days, with how many riders the bot's
+        account follows signed up for each: one request."""
+        try:
+            payload = self._request(self._events_fetcher)
+        except ProviderError as exc:
+            log.warning("upcoming events fetch failed: %s", exc)
+            return []
+        events = (mapping.upcoming_from_row(row) for row in payload.get("data") or []
+                  if isinstance(row, dict))
+        return [event for event in events if event is not None]
+
+    def fetch_signups(self, event_id: str) -> list[Signup] | None:
+        """Everyone signed up for one event: one request. None when it failed."""
+        try:
+            payload = self._request(partial(self._signups_fetcher, int(event_id)))
+        except (ProviderError, ValueError) as exc:
+            log.warning("signups fetch failed for event %s: %s", event_id, exc)
+            return None
+        rows = (mapping.signup_from_row(row) for row in payload.get("data") or []
+                if isinstance(row, dict))
+        return [row for row in rows if row is not None]
 
     # -- internals ------------------------------------------------------------
 
@@ -263,6 +298,15 @@ API3 = "https://zwiftpower.com/api3.php?do="
 def _fetch_sprints(race_id: int) -> dict[str, Any]:
     """Every rider's time, watts and W/kg on each segment of an event."""
     return _fetch_json(f"{API3}event_sprints&zid={race_id}")
+
+
+def _fetch_upcoming() -> dict[str, Any]:
+    """ZwiftPower's list of the next few days' events."""
+    return _fetch_json("https://zwiftpower.com/cache3/lists/0_zwift_event_list_3.json")
+
+
+def _fetch_signups(event_id: int) -> dict[str, Any]:
+    return _fetch_json(f"https://zwiftpower.com/cache3/results/{event_id}_signups.json")
 
 
 def _fetch_primes(race_id: int, category: str) -> dict[str, Any]:

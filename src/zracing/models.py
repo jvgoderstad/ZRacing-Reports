@@ -301,6 +301,35 @@ class FieldPower:
     """Finishing place in the category."""
 
 
+@dataclass(frozen=True, slots=True)
+class Upcoming:
+    """An event on ZwiftPower's list of the next few days'."""
+
+    event_id: str
+    title: str
+    start: datetime
+    route: str | None = None
+    laps: int = 0
+    race_type: str = ""
+    """As `labels.race_type`: "Group ride", "Time trial", "Crit" or "" for a race."""
+    is_race: bool = False
+    """A race or a time trial; not a group ride, workout or run."""
+    friends: int = 0
+    """How many riders the logged-in account follows have signed up."""
+
+
+@dataclass(frozen=True, slots=True)
+class Signup:
+    """One rider on an event's sign-up list, with ZwiftPower's power figures."""
+
+    zwift_id: int
+    category: str = ""
+    wkg_20m: float | None = None
+    wkg_5m: float | None = None
+    wkg_1m: float | None = None
+    wkg_15s: float | None = None
+
+
 @dataclass(slots=True)
 class HeadToHead:
     """Aggregated record between two members."""
