@@ -300,6 +300,66 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         latest = next((d for d in detections if (d.race_type or "") == kind), None)
         if latest:
             _segments(report, latest.race_id, kind or "race")
+    _signups(report, {zwift_id})
+
+
+EVENT_LISTS = (
+    "https://zwiftpower.com/cache3/lists/0_zwift_event_list_3.json",
+    "https://zwiftpower.com/cache3/lists/0_zwift_event_list_1.json",
+)
+ZWIFT_UPCOMING = "https://us-or-rly101.zwift.com/api/public/events/upcoming"
+
+
+def _signups(report: Report, zwift_ids: set[int]) -> None:
+    """Where upcoming events and their sign-ups can be read: ZwiftPower's event
+    lists, Zwift's public feed, and one event's sign-up rows (shape only)."""
+    from zracing.providers.zwiftpower import _fetch_json
+
+    upcoming: list[str] = []
+    for url in EVENT_LISTS:
+        try:
+            payload = _fetch_json(url)
+        except Exception as exc:
+            report.add(WARN, f"event list {url.rsplit('/', 1)[-1]}: {_short(exc)}")
+            continue
+        rows = payload.get("data") or []
+        report.add("", f"  event list {url.rsplit('/', 1)[-1]}: {len(rows)} events, "
+                       f"keys {', '.join(sorted(payload))}")
+        if rows and isinstance(rows[0], dict):
+            report.add("", f"  event row: {_sketch(rows[0])[:400]}")
+            report.add("", f"  event row fields: {', '.join(sorted(rows[0]))}")
+            upcoming += [str(r.get("zid") or r.get("DT_RowId") or "") for r in rows[:3]]
+    try:
+        import httpx
+
+        events = httpx.get(ZWIFT_UPCOMING, headers={"Accept": "application/json"},
+                           timeout=20).json()
+        if isinstance(events, list):
+            report.add("", f"  zwift upcoming: {len(events)} events; first: "
+                           f"{_sketch(events[0])[:400] if events else '-'}")
+            if events and isinstance(events[0], dict):
+                report.add("", f"  zwift event fields: {', '.join(sorted(events[0]))}")
+                starts = sorted(str(e.get("eventStart", "")) for e in events)
+                report.add("", f"  zwift upcoming span: {starts[0]} .. {starts[-1]}")
+                upcoming += [str(e.get("id")) for e in events[:3]]
+        else:
+            report.add("", f"  zwift upcoming: {_sketch(events)[:300]}")
+    except Exception as exc:
+        report.add(WARN, f"zwift upcoming: {_short(exc)}")
+
+    for event_id in [e for e in dict.fromkeys(upcoming) if e][:3]:
+        try:
+            payload = _fetch_json(f"https://zwiftpower.com/cache3/results/{event_id}_signups.json")
+        except Exception as exc:
+            report.add(WARN, f"signups {event_id}: {_short(exc)}")
+            continue
+        rows = payload.get("data") or []
+        mine = sum(1 for r in rows if isinstance(r, dict) and r.get("zwid") in zwift_ids)
+        report.add("", f"  signups {event_id}: {len(rows)} riders ({mine} of the given rider), "
+                       f"keys {', '.join(sorted(payload))}")
+        if rows and isinstance(rows[0], dict):
+            report.add("", f"  signup row fields: {', '.join(sorted(rows[0]))}")
+            report.add("", f"  signup row: {_sketch(rows[0])[:400]}")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
