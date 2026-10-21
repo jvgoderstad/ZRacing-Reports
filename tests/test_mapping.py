@@ -166,6 +166,15 @@ def test_a_flat_short_curve_is_not_power_yet():
     assert (field.peak_5s, field.peak_2m, field.peak_20m) == (None, None, 291)
 
 
+def test_a_coarse_curve_with_a_different_2m_is_not_power_either():
+    """Race 5736552: 303 W from 5s to 1m, 301 W for 2m."""
+    coarse = RESULT_ROW | {"w5": [303, 0], "w15": [303, 0], "w30": [303, 0],
+                           "w60": [303, 0], "w120": [301, 0]}
+    result = mapping.result_from_result_row(coarse, race_id="1", zwift_id=1001)
+    assert (result.peak_5s, result.peak_1m, result.peak_2m) == (None, None, None)
+    assert result.peak_5m == 348
+
+
 def test_a_partly_equal_short_curve_is_kept():
     row = RESULT_ROW | {"w5": [512, 0], "w15": [512, 0]}
     result = mapping.result_from_result_row(row, race_id="1", zwift_id=1001)

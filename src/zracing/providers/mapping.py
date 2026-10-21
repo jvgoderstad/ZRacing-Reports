@@ -295,12 +295,13 @@ SHORT_PEAKS = {"peak_5s": "w5", "peak_15s": "w15", "peak_30s": "w30", "peak_1m":
 
 
 def short_peaks(row: dict[str, Any]) -> dict[str, int | None]:
-    """The 5s to 2m peaks, or none of them while ZwiftPower is still working
-    on the race: until it has, it repeats one number in all five (for every
-    rider in the race), which no real power curve does."""
+    """The 5s to 2m peaks, or none of them when they come from a coarse file:
+    until ZwiftPower has processed a race it repeats one number from 5s up to
+    1m or 2m (for every rider in it), and a few riders' files stay that way.
+    No real ride holds the same power for 5 seconds as for 30."""
     peaks = {name: as_int(row.get(key)) or None for name, key in SHORT_PEAKS.items()}
-    values = list(peaks.values())
-    if all(values) and len(set(values)) == 1:
+    short = [peaks["peak_5s"], peaks["peak_15s"], peaks["peak_30s"]]
+    if all(short) and len(set(short)) == 1:
         return dict.fromkeys(peaks)
     return peaks
 
