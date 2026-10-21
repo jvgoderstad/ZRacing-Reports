@@ -321,7 +321,9 @@ class Poller:
     async def recheck(
         self, stored: StoredResult, report: CycleReport | None = None
     ) -> StoredResult:
-        """Re-fetch one stored result and PATCH its card if anything moved."""
+        """Re-fetch one stored result and PATCH its card if anything moved, or
+        always when someone asked for the re-check (/recheck also mends a card
+        whose image Discord failed to load)."""
         report = report or CycleReport()
         invalidate = getattr(self.provider, "invalidate", None)
         if callable(invalidate):
@@ -341,7 +343,7 @@ class Poller:
             # retry, not a duplicate. A group ride is never carded at all.
             if is_race(updated.result):
                 updated = await self._post(updated, report)
-        elif changed:
+        elif changed or stored.recheck_requested:
             card = await self._render(updated)
             await self.publisher.edit_card(updated.discord_message_id, card)
             report.edited += 1
@@ -603,7 +605,9 @@ class Poller:
             segments=await asyncio.to_thread(segment_lines, self.store, stored),
         )
         card.image_url = image_url(
-            self.config, "result", version(card.as_text(), card.summary),
+            # The re-check count makes every edit a new image URL: Discord
+            # never fetches a URL again once it failed to load it.
+            self.config, "result", version(card.as_text(), card.summary, stored.recheck_count),
             race=stored.race_id, rider=stored.result.zwift_id,
         )
         return card

@@ -322,7 +322,7 @@ class Commands:
         if not self.store.mark_due(race_id, member.zwift_id):
             return Reply(f"No stored result for race `{race_id}`.", ephemeral=True)
         return Reply(
-            f"Race `{race_id}` queued for a re-check. The card updates in place "
-            f"within {self.config.poll_interval_minutes} minutes if anything moved.",
+            f"Race `{race_id}` queued for a re-check. The card is redrawn in place "
+            f"within {self.config.poll_interval_minutes} minutes.",
             ephemeral=True,
         )

@@ -101,3 +101,25 @@ async def test_it_satisfies_the_publisher_protocol(transport, members, config):
     )
     report = await poller.run_cycle()
     assert report.errors == 0
+
+
+IMAGE = "https://example.vercel.app/api/image?kind=result&race=1&rider=1001&v=abc"
+
+
+async def test_the_image_is_fetched_before_the_card_goes_out(transport, members):
+    """Discord gives up on a slow image for good; a warm one is instant."""
+    with_image = card(members)
+    with_image.image_url = IMAGE
+    transport.responses += [httpx.Response(200, content=b"png"),
+                            httpx.Response(200, json={"id": "1"})]
+    assert await WebhookPublisher(URL).post_card(with_image) == 1
+    assert [(r.method, str(r.url)) for r in transport.requests][0] == ("GET", IMAGE)
+    assert transport.requests[1].method == "POST"
+
+
+async def test_a_failing_image_is_tried_twice_and_the_card_still_goes_out(transport, members):
+    with_image = card(members)
+    with_image.image_url = IMAGE
+    transport.responses += [httpx.Response(500), httpx.Response(500)]
+    await WebhookPublisher(URL).edit_card(7, with_image)
+    assert [r.method for r in transport.requests] == ["GET", "GET", "PATCH"]
