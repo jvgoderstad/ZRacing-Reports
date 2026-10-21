@@ -94,6 +94,16 @@ class Config:
     monthly_awards: bool = True
     """Post last month's awards on the 1st, from DIGEST_HOUR."""
 
+    # --- sign-ups ------------------------------------------------------------
+    preview_hours: float = 6.0
+    """A race some members signed up for gets a preview this long before it
+    starts, and a "who's in?" nudge as soon as a sign-up is seen before that.
+    0 turns both off."""
+    zwift_follow: bool = True
+    """Have the bot's Zwift account follow every member: ZwiftPower shows which
+    events the riders an account follows signed up for, which is how sign-ups
+    are found without reading every event's list."""
+
     @classmethod
     def from_env(cls) -> Config:
         values = {}

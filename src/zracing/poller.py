@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -36,6 +37,7 @@ from zracing.ratings.segments import kind_for, segment_lines
 from zracing.ratings.window import cutoff
 from zracing.render.service import image_url, version
 from zracing.revision import apply_revision, is_due
+from zracing.signups import nudge_card, preview_card, riders, route_segments
 from zracing.storage.base import Store
 
 log = logging.getLogger(__name__)
@@ -44,6 +46,10 @@ WATCHDOG_KEY = "watchdog"
 DIGEST_KEY = "digest"
 MONTHLY_KEY = "monthly"
 HEARTBEAT_KEY = "heartbeat"
+SIGNUPS_KEY = "signups"
+FOLLOW_KEY = "zwift_follows"
+FOLLOW_RETRY = timedelta(hours=24)
+SIGNUPS_KEPT = timedelta(days=1)
 """When the last cycle ran and what it did: what /status reads."""
 POPULATION_MAX_AGE = timedelta(hours=12)
 """Rebuild the population at least this often, so the window keeps sliding."""
@@ -94,11 +100,14 @@ class Poller:
         store: Store,
         publisher: Publisher,
         config: Config,
+        follower: Callable[[list[int]], dict[int, str]] | None = None,
     ) -> None:
         self.provider = provider
         self.store = store
         self.publisher = publisher
         self.config = config
+        self.follower = follower or _default_follower(config)
+        """Makes the bot's Zwift account follow riders; None when it cannot."""
         self._field_saved: set[str] = set()
         """Races whose field this process has stored: one save per race."""
         self._segments_saved: set[str] = set()
@@ -120,6 +129,8 @@ class Poller:
         await self._watchdog(report, members)
         await self._digest(members)
         await self._monthly(members)
+        await self._follow(members)
+        await self._signups(members)
         await self.rebuild_population()
         await self._heartbeat(report)
         log.info(
@@ -703,6 +714,86 @@ class Poller:
         except Exception:
             log.exception("monthly awards failed")
 
+    # -- sign-ups -------------------------------------------------------------
+
+    async def _follow(self, members: list[Member]) -> None:
+        """Have the bot's Zwift account follow every member, which is what makes
+        their sign-ups show on ZwiftPower's event list. Once per new member;
+        a failure is retried a day later."""
+        if not self.config.zwift_follow or self.follower is None:
+            return
+        state: dict = {}
+        try:
+            state = await asyncio.to_thread(self.store.get_state, FOLLOW_KEY)
+            done = set(state.get("done") or [])
+            missing = [m.zwift_id for m in members if m.zwift_id not in done]
+            tried = state.get("tried")
+            if not missing or (tried and utcnow() - datetime.fromisoformat(tried)
+                               < FOLLOW_RETRY):
+                return
+            statuses = await asyncio.to_thread(self.follower, missing)
+            done |= {zwift_id for zwift_id, status in statuses.items() if status}
+            failed = [z for z in missing if z not in done]
+            await asyncio.to_thread(self.store.set_state, FOLLOW_KEY, {
+                "done": sorted(done), "tried": utcnow().isoformat() if failed else None,
+                "pending": sorted(z for z, s in statuses.items() if s == "REQUESTS_TO_FOLLOW"),
+            })
+        except Exception:
+            log.exception("following members on Zwift failed")
+            try:
+                await asyncio.to_thread(self.store.set_state, FOLLOW_KEY,
+                                        {**state, "tried": utcnow().isoformat()})
+            except Exception:
+                log.exception("could not record the failed follow")
+
+    async def _signups(self, members: list[Member]) -> None:
+        """Nudge and preview the races members signed up for (signups.py)."""
+        fetch = getattr(self.provider, "fetch_upcoming", None)
+        if self.config.preview_hours <= 0 or not callable(fetch):
+            return
+        try:
+            now = utcnow()
+            window = timedelta(hours=self.config.preview_hours)
+            events = await asyncio.to_thread(fetch)
+            state = await asyncio.to_thread(self.store.get_state, SIGNUPS_KEY)
+            known = {event_id: entry for event_id, entry in (state.get("events") or {}).items()
+                     if datetime.fromisoformat(entry["start"]) > now - SIGNUPS_KEPT}
+            for event in events:
+                entry = known.get(event.event_id)
+                if not event.is_race or event.start <= now or not (event.friends or entry):
+                    continue
+                signups = await asyncio.to_thread(self.provider.fetch_signups, event.event_id)
+                if signups is None:
+                    continue
+                found = riders(signups, members)
+                ids = sorted(r.member.zwift_id for r in found)
+                entry = entry or {"start": event.start.isoformat(), "riders": [],
+                                  "nudge": None, "preview": None}
+                changed = ids != entry["riders"]
+                entry["riders"] = ids
+                if found or entry["nudge"] or entry["preview"]:
+                    known[event.event_id] = entry
+                if not found:
+                    continue
+                if event.start - now <= window:
+                    if entry["preview"] is None or changed:
+                        segments = await asyncio.to_thread(route_segments, event, self.store,
+                                                           members)
+                        card = preview_card(event, found, signups, segments)
+                        entry["preview"] = await self._post_or_edit(entry["preview"], card)
+                elif entry["nudge"] is None or changed:
+                    entry["nudge"] = await self._post_or_edit(entry["nudge"],
+                                                              nudge_card(event, found))
+            await asyncio.to_thread(self.store.set_state, SIGNUPS_KEY, {"events": known})
+        except Exception:
+            log.exception("sign-up posts failed")
+
+    async def _post_or_edit(self, message_id: int | None, card: Card) -> int | None:
+        if message_id is None:
+            return await self.publisher.post_card(card)
+        await self.publisher.edit_card(message_id, card)
+        return message_id
+
     # -- heartbeat ------------------------------------------------------------
 
     async def _heartbeat(self, report: CycleReport) -> None:
@@ -772,3 +863,16 @@ def _with_detection_metadata(result: RaceResult, detection: RaceDetection) -> Ra
         distance_km=result.distance_km or detection.distance_km,
         race_type=result.race_type if result.race_type is not None else detection.race_type,
     )
+
+
+def _default_follower(config: Config) -> Callable[[list[int]], dict[int, str]] | None:
+    """Follows riders from the account the bot logs in to ZwiftPower with:
+    ZwiftPower's logins are Zwift's."""
+    if not (config.zwift_follow and config.zwiftpower_username and config.zwiftpower_password):
+        return None
+    from zracing.providers.zwift import follow_all
+
+    def follow(zwift_ids: list[int]) -> dict[int, str]:
+        return follow_all(config.zwiftpower_username, config.zwiftpower_password, zwift_ids)
+
+    return follow

@@ -300,78 +300,50 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         latest = next((d for d in detections if (d.race_type or "") == kind), None)
         if latest:
             _segments(report, latest.race_id, kind or "race")
-    _signups(report, {zwift_id})
+    _signups(config, report)
 
 
-EVENT_LISTS = ("https://zwiftpower.com/cache3/lists/0_zwift_event_list_3.json",)
-ZWIFT_UPCOMING = "https://us-or-rly101.zwift.com/api/public/events/upcoming"
+def _signups(config: Config, report: Report) -> None:
+    """What the sign-up posts run on: the upcoming list, the races on it with
+    followed riders signed up, and which members the Zwift account follows."""
+    from zracing.providers import mapping
+    from zracing.providers.zwiftpower import _fetch_upcoming
 
-
-def _signups(report: Report, zwift_ids: set[int]) -> None:
-    """Where upcoming events and their sign-ups can be read: ZwiftPower's event
-    lists, Zwift's public feed, and one event's sign-up rows (shape only)."""
-    import time
-
-    from zracing.providers.mapping import as_int
-    from zracing.providers.zwiftpower import _fetch_json
-
-    upcoming: list[str] = []
-    for url in EVENT_LISTS:
-        try:
-            payload = _fetch_json(url)
-        except Exception as exc:
-            report.add(WARN, f"event list {url.rsplit('/', 1)[-1]}: {_short(exc)}")
-            continue
-        rows = payload.get("data") or []
-        report.add("", f"  event list {url.rsplit('/', 1)[-1]}: {len(rows)} events, "
-                       f"keys {', '.join(sorted(payload))}")
-        if rows and isinstance(rows[0], dict):
-            report.add("", f"  event row: {_sketch(rows[0])[:400]}")
-            report.add("", f"  event row fields: {', '.join(sorted(rows[0]))}")
-            report.add("", f"  zwifters: {_sketch(payload.get('zwifters'))[:300]}")
-            times = sorted(as_int(r.get("tm")) or 0 for r in rows)
-            report.add("", f"  starts: {times[0]} .. {times[-1]} (now {int(time.time())})")
-            friendly = [r for r in rows if as_int(r.get("friends")) or r.get("f_list")
-                        or as_int(r.get("tent")) or r.get("tent_list")]
-            report.add("", f"  events with friends signed up: {len(friendly)}")
-            for r in friendly[:4]:
-                report.add("", f"    {r.get('zid')} tm={r.get('tm')} friends={r.get('friends')} "
-                               f"f_list={_sketch(r.get('f_list'))[:160]} "
-                               f"tent={r.get('tent')} tent_list={_sketch(r.get('tent_list'))[:80]}")
-            for key in ("f_t", "signups", "cats", "eid", "rid", "f", "fin", "recur"):
-                report.add("", f"  {key}: {[r.get(key) for r in rows[:4]]}"[:200])
-            upcoming += [str(r.get("zid") or r.get("DT_RowId") or "") for r in rows[:3]]
     try:
-        import httpx
-
-        events = httpx.get(ZWIFT_UPCOMING, headers={"Accept": "application/json"},
-                           timeout=20).json()
-        if isinstance(events, list):
-            report.add("", f"  zwift upcoming: {len(events)} events; first: "
-                           f"{_sketch(events[0])[:400] if events else '-'}")
-            if events and isinstance(events[0], dict):
-                report.add("", f"  zwift event fields: {', '.join(sorted(events[0]))}")
-                starts = sorted(str(e.get("eventStart", "")) for e in events)
-                report.add("", f"  zwift upcoming span: {starts[0]} .. {starts[-1]}")
-                upcoming += [str(e.get("id")) for e in events[:3]]
-        else:
-            report.add("", f"  zwift upcoming: {_sketch(events)[:300]}")
+        rows = _fetch_upcoming().get("data") or []
     except Exception as exc:
-        report.add(WARN, f"zwift upcoming: {_short(exc)}")
+        report.add(WARN, f"upcoming events: {_short(exc)}")
+        return
+    events = [e for row in rows if isinstance(row, dict)
+              and (e := mapping.upcoming_from_row(row)) is not None]
+    races = [e for e in events if e.is_race]
+    followed = [e for e in races if e.friends]
+    report.add(OK if events else WARN,
+               f"sign-ups: {len(events)} upcoming events, {len(races)} races, "
+               f"{len(followed)} with followed riders signed up")
+    if not config.zwift_follow:
+        report.add(SKIP, "following members on Zwift is off (ZWIFT_FOLLOW)")
+        return
+    try:
+        from zracing.providers.zwift import ZwiftClient
+        from zracing.storage.supabase_store import SupabaseStore
 
-    for event_id in [e for e in dict.fromkeys(upcoming) if e][:3]:
-        try:
-            payload = _fetch_json(f"https://zwiftpower.com/cache3/results/{event_id}_signups.json")
-        except Exception as exc:
-            report.add(WARN, f"signups {event_id}: {_short(exc)}")
-            continue
-        rows = payload.get("data") or []
-        mine = sum(1 for r in rows if isinstance(r, dict) and r.get("zwid") in zwift_ids)
-        report.add("", f"  signups {event_id}: {len(rows)} riders ({mine} of the given rider), "
-                       f"keys {', '.join(sorted(payload))}")
-        if rows and isinstance(rows[0], dict):
-            report.add("", f"  signup row fields: {', '.join(sorted(rows[0]))}")
-            report.add("", f"  signup row: {_sketch(rows[0])[:400]}")
+        members = SupabaseStore.connect(config.supabase_url, config.supabase_key).list_members()
+        with ZwiftClient(config.zwiftpower_username, config.zwiftpower_password) as client:
+            client.login()
+            following = client.followees()
+    except Exception as exc:
+        report.add(WARN, f"Zwift follows not checked: {_short(exc)}")
+        return
+    status = {m.display_name: following.get(m.zwift_id, "not followed") for m in members}
+    done = sum(1 for s in status.values() if s == "IS_FOLLOWING")
+    report.add(OK if done == len(members) else WARN,
+               f"the Zwift account follows {done} of {len(members)} members",
+               "" if done == len(members) else
+               "pending ones accept the follow request in the Companion app")
+    for name, state in status.items():
+        if state != "IS_FOLLOWING":
+            report.add("", f"  {name}: {state}")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")

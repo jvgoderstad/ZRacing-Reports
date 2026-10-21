@@ -210,6 +210,23 @@ result against everything stored when marking PBs.
 - **Monthly awards** on the 1st (`MONTHLY_AWARDS`, on by default) from
   `DIGEST_HOUR`: most races, best finish, biggest W/kg gain on the 60 days
   before, biggest PB in percent, and the rivalry of the month.
+- **"Who's in?"** as soon as a member signs up for a race (in Zwift or the
+  Companion app): who's riding, when (in each reader's own time zone), the
+  route, and a link to sign up. Edited as more members join.
+- **A race preview** 6 hours before the start (`PREVIEW_HOURS`, 0 turns both
+  off): for each member, the riders signed up in their category and where they
+  rank among them on ZwiftPower's 20-minute W/kg; and the group's best times on
+  the route's KOMs and sprints, from earlier races on it. A race first seen
+  inside those 6 hours gets the preview only.
+
+  Sign-ups are found through the bot's Zwift account: ZwiftPower shows, on its
+  list of upcoming events, how many riders the logged-in account follows have
+  signed up for each, and the bot reads only those events' lists. So the
+  account follows every member, by itself (`ZWIFT_FOLLOW`, on by default),
+  using the ZwiftPower login, which is a Zwift login. A member whose profile
+  asks to approve followers accepts the request once in the Companion app.
+  `zracing doctor` says who is followed. Zwift's API is unofficial, so this
+  can break without notice; nothing else depends on it.
 
 ## Result revision
 

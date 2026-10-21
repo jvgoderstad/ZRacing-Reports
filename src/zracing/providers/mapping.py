@@ -26,7 +26,16 @@ from datetime import UTC, datetime
 from typing import Any
 
 from zracing import labels, routes
-from zracing.models import FieldPower, Flag, RaceDetection, RaceResult, SegmentEffort, Status
+from zracing.models import (
+    FieldPower,
+    Flag,
+    RaceDetection,
+    RaceResult,
+    SegmentEffort,
+    Signup,
+    Status,
+    Upcoming,
+)
 
 # Review markers, in the order they should be reported. `flag` is deliberately
 # absent: in ZwiftPower's results payload that key is the rider's nationality,
@@ -90,13 +99,13 @@ def as_time(value: Any) -> datetime | None:
 
 
 def category_letter(row: dict[str, Any]) -> str:
-    """Read the rider's category, from either the letter or the 0/10/20/30/40 code."""
+    """Read the rider's category, from either the letter or the 5/10/20/30/40 code."""
     letter = unwrap(row.get("category")) or unwrap(row.get("pen"))
     if isinstance(letter, str) and letter.strip() and letter.strip().upper() != "0":
         return letter.strip().upper()[:2]
     code = as_int(row.get("div"))
     if code:
-        return {10: "A", 20: "B", 30: "C", 40: "D", 50: "E"}.get(code, "")
+        return {5: "A+", 10: "A", 20: "B", 30: "C", 40: "D", 50: "E"}.get(code, "")
     return ""
 
 
@@ -294,6 +303,42 @@ def short_peaks(row: dict[str, Any]) -> dict[str, int | None]:
     if all(values) and len(set(values)) == 1:
         return dict.fromkeys(peaks)
     return peaks
+
+
+def upcoming_from_row(row: dict[str, Any]) -> Upcoming | None:
+    """One event on ZwiftPower's upcoming list (cache3/lists/0_zwift_event_list_3)."""
+    event_id = as_int(row.get("zid")) or as_int(row.get("DT_RowId"))
+    start = as_time(row.get("tm"))
+    if not event_id or start is None:
+        return None
+    title = str(unwrap(row.get("t")) or "").strip()
+    tags = str(unwrap(row.get("f_t")) or "")
+    race_type = labels.race_type(tags, title)
+    is_race = (any(t in tags.split() for t in ("TYPE_RACE", "TYPE_TIME_TRIAL",
+                                                 "TYPE_TEAM_TIME_TRIAL"))
+               and "TYPE_RUN" not in tags.split() and race_type != labels.GROUP_RIDE)
+    route = routes.lookup(unwrap(row.get("rt")))
+    friends = as_int(row.get("friends")) or len(row.get("f_list") or []) or 0
+    return Upcoming(event_id=str(event_id), title=title, start=start,
+                    route=route.label if route else None, laps=as_int(row.get("laps")) or 0,
+                    race_type=race_type, is_race=is_race, friends=friends)
+
+
+def _cp(value: Any) -> float | None:
+    """A sign-up's power figure: `[rank, value, percent]`, or a bare value."""
+    if isinstance(value, list):
+        value = value[1] if len(value) > 1 else None
+    return as_float(value) or None
+
+
+def signup_from_row(row: dict[str, Any]) -> Signup | None:
+    """One rider on an event's sign-up list (cache3/results/<id>_signups.json)."""
+    zwift_id = as_int(row.get("zwid"))
+    if not zwift_id:
+        return None
+    return Signup(zwift_id=zwift_id, category=category_letter(row),
+                  wkg_20m=_cp(row.get("cp_1200_wkg")), wkg_5m=_cp(row.get("cp_300_wkg")),
+                  wkg_1m=_cp(row.get("cp_60_wkg")), wkg_15s=_cp(row.get("cp_15_wkg")))
 
 
 def find_rider_row(rows: list[dict[str, Any]], zwift_id: int) -> dict[str, Any] | None:
