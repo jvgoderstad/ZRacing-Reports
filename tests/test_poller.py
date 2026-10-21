@@ -341,6 +341,25 @@ async def test_a_requested_recheck_beats_the_schedule_and_final(store, config):
     assert publisher.posted == []  # patched, never reposted
 
 
+async def test_a_requested_recheck_redraws_the_card_even_when_nothing_moved(store, config):
+    """/recheck mends a card whose image Discord failed to load: a new edit,
+    under a new image URL."""
+    from dataclasses import replace as swap
+
+    config = swap(config, public_url="https://example.vercel.app")
+    started = utcnow() - timedelta(hours=3)
+    result = make_result(started_at=started)
+    poller, _, publisher = make_poller(store, config, detections=[detection(started_at=started)],
+                                       results={("4488123", 1001): result})
+    await poller.run_cycle()
+    first = publisher.posted[0].image_url
+
+    store.mark_due("4488123", 1001)
+    await poller.run_cycle()
+    assert len(publisher.edited) == 1
+    assert publisher.edited[0][1].image_url not in (None, first)
+
+
 async def test_a_rechecked_race_keeps_its_place_in_the_standings(store, config, members):
     """End-to-end guard on the metadata bug: a patched card must still count."""
     from zracing.ratings.standings import standings
