@@ -92,6 +92,21 @@ class ZwiftClient:
             body = {}
         return str(body.get("status") or "IS_FOLLOWING") if isinstance(body, dict) else ""
 
+    def event(self, event_id: str) -> dict[str, Any]:
+        """One event as Zwift serves it to this account, followee counts included."""
+        body = self._get(f"/events/{event_id}")
+        return body if isinstance(body, dict) else {}
+
+    def search(self, start_ms: int, end_ms: int, limit: int = 200) -> list[dict[str, Any]]:
+        """Events starting in a window, as the Companion app's event list asks."""
+        response = self._client.post(f"{API}/events/search?use_subgroup_time=true&limit={limit}",
+                                     json={"eventStartsAfter": start_ms,
+                                           "eventStartsBefore": end_ms})
+        if response.status_code >= 400:
+            raise ZwiftError(f"event search: {response.status_code}")
+        body = response.json()
+        return body if isinstance(body, list) else []
+
     def _id(self) -> int:
         if self._me is None:
             raise ZwiftError("not logged in")

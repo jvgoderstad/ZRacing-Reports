@@ -304,7 +304,7 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report,
             _segments(report, latest.race_id, kind or "race")
     _signups(config, report)
     if event_search:
-        _find_signup(report, zwift_id, event_search)
+        _find_signup(config, report, zwift_id, event_search)
 
 
 def _signups(config: Config, report: Report) -> None:
@@ -353,7 +353,7 @@ def _signups(config: Config, report: Report) -> None:
 SEARCH_LIMIT = 40
 
 
-def _find_signup(report: Report, zwift_id: int, search: str) -> None:
+def _find_signup(config: Config, report: Report, zwift_id: int, search: str) -> None:
     """Upcoming events whose title contains `search`, and whether the rider is
     on their sign-up lists: what ZwiftPower says when a sign-up goes unseen."""
     import time
@@ -365,6 +365,7 @@ def _find_signup(report: Report, zwift_id: int, search: str) -> None:
     report.add("", f"  events matching {search!r}: {len(rows)}"
                    + (f" (reading the first {SEARCH_LIMIT})" if len(rows) > SEARCH_LIMIT else ""))
     found = 0
+    found_ids: list[str] = []
     for row in sorted(rows, key=lambda r: int(r.get("tm") or 0))[:SEARCH_LIMIT]:
         event_id = row.get("zid") or row.get("DT_RowId")
         try:
@@ -378,12 +379,45 @@ def _find_signup(report: Report, zwift_id: int, search: str) -> None:
         if zwift_id not in ids:
             continue
         found += 1
+        found_ids.append(str(event_id))
         report.add("", f"  {event_id} {str(row.get('t'))[:60]!r} tm={row.get('tm')} "
                        f"f_t={row.get('f_t')!r} friends={row.get('friends')} "
                        f"f_list={_sketch(row.get('f_list'))[:120]} tent={row.get('tent')} "
                        f"tent_list={_sketch(row.get('tent_list'))[:80]} "
                        f"signups={row.get('signups')!r} ({len(signups)} listed)")
     report.add(OK if found else WARN, f"rider {zwift_id} is signed up for {found} of them")
+    if found_ids:
+        _zwift_view(config, report, found_ids)
+
+
+FOLLOWEE_KEYS = ("followeeSignedUpCount", "followeeEntrantCount", "followeeJoinedCount",
+                 "totalSignedUpCount", "invisibleToNonParticipants")
+
+
+def _zwift_view(config: Config, report: Report, event_ids: list[str]) -> None:
+    """The same events as Zwift shows them to the bot's account: whether its
+    followee counts see the sign-up that ZwiftPower's friends count missed."""
+    import time
+
+    from zracing.providers.zwift import ZwiftClient
+
+    try:
+        with ZwiftClient(config.zwiftpower_username, config.zwiftpower_password) as client:
+            client.login()
+            for event_id in event_ids:
+                event = client.event(event_id)
+                counts = {k: event.get(k) for k in FOLLOWEE_KEYS}
+                subgroups = [{k: g.get(k) for k in ("subgroupLabel", *FOLLOWEE_KEYS) if k in g}
+                             for g in event.get("eventSubgroups") or [] if isinstance(g, dict)]
+                report.add("", f"  zwift {event_id}: {counts} subgroups={subgroups}"[:700])
+            start = int(time.time() * 1000)
+            found = client.search(start, start + 3 * 24 * 3600 * 1000)
+            followed = [(e.get("id"), e.get("followeeSignedUpCount")) for e in found
+                        if e.get("followeeSignedUpCount")]
+            report.add("", f"  zwift search: {len(found)} events in 3 days, "
+                           f"with followees signed up: {followed[:10]}")
+    except Exception as exc:
+        report.add(WARN, f"zwift event view: {_short(exc)}")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
