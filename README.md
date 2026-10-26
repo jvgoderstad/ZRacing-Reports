@@ -171,6 +171,7 @@ see what the bot would post.
 | `/race <race>` | Every member in one race, in finishing order |
 | `/recheck <race>` | Queue a re-poll of one of your races for the next cycle |
 | `/segments <segment>` | KOM and sprint boards: every member's fastest time on one segment, all time, from races and group rides |
+| `/upcoming` | Races members have signed up for over the next few days, with who's riding, as the last poll saw them |
 | `/status` | Is the bot polling? When it last ran, what that cycle did, how fresh the style ranks are — only you see it |
 | `/help` | What the bot does, and every command — only you see it |
 

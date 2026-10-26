@@ -37,6 +37,7 @@ from zracing.ratings.segments import kind_for, segment_lines
 from zracing.ratings.window import cutoff
 from zracing.render.service import image_url, version
 from zracing.revision import apply_revision, is_due
+from zracing.signups import STATE_KEY as SIGNUPS_KEY
 from zracing.signups import (
     candidates,
     nudge_card,
@@ -53,7 +54,6 @@ WATCHDOG_KEY = "watchdog"
 DIGEST_KEY = "digest"
 MONTHLY_KEY = "monthly"
 HEARTBEAT_KEY = "heartbeat"
-SIGNUPS_KEY = "signups"
 FOLLOW_KEY = "zwift_follows"
 FOLLOW_RETRY = timedelta(hours=24)
 SIGNUPS_KEPT = timedelta(days=1)
@@ -777,6 +777,9 @@ class Poller:
                                   "nudge": None, "preview": None}
                 changed = ids != entry["riders"]
                 entry["riders"] = ids
+                # What /upcoming lists, without asking ZwiftPower again.
+                entry |= {"title": event.title, "route": event.route,
+                          "cats": {str(r.member.zwift_id): r.signup.category for r in found}}
                 if found or entry["nudge"] or entry["preview"]:
                     known[event.event_id] = entry
                 if not found:

@@ -229,6 +229,14 @@ class Commands:
             interval_minutes=self.config.poll_interval_minutes,
         ), ephemeral=True)
 
+    # -- /upcoming --------------------------------------------------------------
+
+    def upcoming(self) -> Reply:
+        from zracing.signups import STATE_KEY
+
+        return Reply(views.upcoming_text(self.store.get_state(STATE_KEY),
+                                         self.store.list_members(), utcnow()))
+
     # -- /help ----------------------------------------------------------------
 
     def help(self) -> Reply:

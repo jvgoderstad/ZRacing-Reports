@@ -280,3 +280,21 @@ def test_follow_all_follows_only_who_is_missing():
     assert statuses == {1001: "IS_FOLLOWING", 1002: "REQUESTS_TO_FOLLOW"}
     assert ("POST", f"{API}/profiles/77/following/1002") in seen
     assert not any(url.endswith("/following/1001") for _, url in seen)
+
+
+# -- /upcoming ---------------------------------------------------------------------
+
+async def test_upcoming_lists_what_the_poll_saw(config, members):
+    from zracing.bot.views import upcoming_text
+    from zracing.signups import STATE_KEY
+
+    store = MemoryStore(members=members)
+    provider = Provider([event(title=ZRL.format(5), friends=1)],
+                        {"900": field(Signup(1001, "C"), Signup(1002, "C"))})
+    await Poller(provider, store, Publisher(), config).run_cycle()
+    text = upcoming_text(store.get_state(STATE_KEY), members, utcnow())
+    assert ZRL.format(5) in text and "jorgen (C), sondre (C)" in text
+    assert "https://www.zwift.com/events/view/900" in text
+
+    later = utcnow() + timedelta(days=5)
+    assert "No member sign-ups" in upcoming_text(store.get_state(STATE_KEY), members, later)

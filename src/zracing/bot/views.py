@@ -11,7 +11,7 @@ from datetime import datetime
 
 from zracing import labels
 from zracing.bot.cards import event_url, format_gap, group_lines, group_order
-from zracing.models import HeadToHead, Segment, Status, StoredResult
+from zracing.models import HeadToHead, Member, Segment, Status, StoredResult
 from zracing.ratings.form import Form
 from zracing.ratings.leaderboard import METRICS, Entry
 from zracing.ratings.population import Population
@@ -223,6 +223,29 @@ def ago(when: datetime, now: datetime) -> str:
     if minutes < 48 * 60:
         return f"{minutes // 60} h ago"
     return f"{minutes // (24 * 60)} days ago"
+
+
+def upcoming_text(state: dict, members: list[Member], now: datetime) -> str:
+    """/upcoming: the races members have signed up for, as the poll last saw them."""
+    names = {str(m.zwift_id): m.display_name for m in members}
+    rows = []
+    for event_id, entry in (state.get("events") or {}).items():
+        start = datetime.fromisoformat(entry["start"])
+        if start <= now or not entry.get("riders"):
+            continue
+        cats = entry.get("cats") or {}
+        riders = ", ".join(names.get(str(z), str(z)) + (f" ({c})" if (c := cats.get(str(z)))
+                                                         else "")
+                           for z in entry["riders"])
+        stamp = int(start.timestamp())
+        title = entry.get("title") or f"Event {event_id}"
+        rows.append((start, f"<t:{stamp}:f> (<t:{stamp}:R>) · "
+                            f"[{title}](https://www.zwift.com/events/view/{event_id})\n"
+                            f"    🚴 {riders}"))
+    if not rows:
+        return ("**Upcoming races**\nNo member sign-ups seen yet. The bot looks at races in "
+                "series members have raced lately, every poll.")
+    return "\n".join(["**Upcoming races**", *(text for _, text in sorted(rows))])
 
 
 def status_text(*, heartbeat: dict, watchdog: dict, population: Population | None,
