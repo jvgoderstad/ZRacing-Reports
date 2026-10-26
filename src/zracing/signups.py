@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -41,7 +42,10 @@ ROUTE_RACES = 3
 SERIES_DAYS = 60
 """A series counts while a member raced in it this recently."""
 MAX_CANDIDATES = 15
-"""Sign-up lists read per poll, soonest races first."""
+"""Sign-up lists read per poll."""
+RARE = 6
+"""A series with at most this many races in the list (ZRL, a league, a weekly
+race) is read days ahead; one that runs every hour only near its start."""
 
 
 def series_key(title: str) -> str:
@@ -59,12 +63,29 @@ def series(history: Iterable[StoredResult], now: datetime) -> set[str]:
 
 
 def candidates(events: Iterable[Upcoming], keys: set[str], known: Iterable[str],
-               now: datetime) -> list[Upcoming]:
-    """The upcoming races whose sign-up lists are worth reading this poll."""
+               now: datetime, soon: timedelta) -> list[Upcoming]:
+    """The upcoming races whose sign-up lists are worth reading this poll:
+    those already posted about, those ZwiftPower marks as followed, every race
+    of a rare series, and a frequent series' races starting within `soon`."""
     known = set(known)
-    found = [e for e in events if e.is_race and e.start > now
-             and (e.friends or e.event_id in known or series_key(e.title) in keys)]
-    return sorted(found, key=lambda e: e.start)[:MAX_CANDIDATES]
+    races = [e for e in events if e.is_race and e.start > now]
+    count = Counter(series_key(e.title) for e in races)
+
+    def rank(e: Upcoming) -> int | None:
+        key = series_key(e.title)
+        if e.event_id in known:
+            return 0
+        if e.friends:
+            return 1
+        if key in keys and count[key] <= RARE:
+            return 2
+        if key in keys and e.start - now <= soon:
+            return 3
+        return None
+
+    ranked = [(r, e) for e in races if (r := rank(e)) is not None]
+    return [e for _, e in sorted(ranked, key=lambda re_: (re_[0], re_[1].start))][
+        :MAX_CANDIDATES]
 
 
 @dataclass(frozen=True, slots=True)

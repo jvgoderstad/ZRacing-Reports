@@ -222,8 +222,10 @@ result against everything stored when marking PBs.
   ZwiftPower lists some 500 races over the next three days, too many to read
   every sign-up list each poll. The bot reads the lists of races in a series a
   member raced in the last 60 days (ZRL, a league, a weekly race: the same
-  title with other numbers), up to 15 per poll, soonest first. A one-off race
-  in no such series goes unseen. `zracing doctor` lists the races it would
+  title with other numbers), up to 15 per poll. A series with only a few races
+  in the list is read days ahead; one that runs every hour (a tour stage) only
+  within 7 hours of each start, so it gets a preview but rarely a nudge. A
+  one-off race in no such series goes unseen. `zracing doctor` lists the races it would
   read.
 
   The bot's Zwift account also follows every member (`ZWIFT_FOLLOW`, on by

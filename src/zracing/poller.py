@@ -766,7 +766,7 @@ class Poller:
             known = {event_id: entry for event_id, entry in (state.get("events") or {}).items()
                      if datetime.fromisoformat(entry["start"]) > now - SIGNUPS_KEPT}
             keys = series(await asyncio.to_thread(self.store.all_results), now)
-            for event in candidates(events, keys, known, now):
+            for event in candidates(events, keys, known, now, window + timedelta(hours=1)):
                 entry = known.get(event.event_id)
                 signups = await asyncio.to_thread(self.provider.fetch_signups, event.event_id)
                 if signups is None:

@@ -125,7 +125,7 @@ def test_recent_races_make_the_series_and_group_rides_do_not(members):
     assert series(history, now) == {series_key(ZRL.format(4))}
 
 
-def test_candidates_are_series_races_followed_or_known_ones_soonest_first():
+def test_candidates_are_known_followed_then_series_races():
     now = utcnow()
     keys = {series_key(ZRL.format(4))}
     events = [event(hours=30, friends=0, event_id="1", title=ZRL.format(5)),
@@ -133,8 +133,19 @@ def test_candidates_are_series_races_followed_or_known_ones_soonest_first():
               event(hours=20, friends=2, event_id="3", title="Followed race"),
               event(hours=5, friends=0, event_id="4", title="Already posted"),
               event(hours=8, friends=0, event_id="5", title=ZRL.format(5), is_race=False)]
-    picked = candidates(events, keys, known={"4"}, now=now)
+    picked = candidates(events, keys, known={"4"}, now=now, soon=timedelta(hours=7))
     assert [e.event_id for e in picked] == ["4", "3", "1"]
+
+
+def test_an_hourly_series_is_read_only_near_its_start_and_never_crowds_out_a_rare_one():
+    """Tour of Watopia runs every hour; a ZRL round two days out must still be read."""
+    now = utcnow()
+    tour = "Stage 4 - Race - Tour of Watopia 2026"
+    keys = {series_key(ZRL.format(4)), series_key(tour)}
+    events = [event(hours=h + 0.5, friends=0, event_id=f"t{h}", title=tour) for h in range(40)]
+    events.append(event(hours=50, friends=0, event_id="zrl", title=ZRL.format(5)))
+    picked = [e.event_id for e in candidates(events, keys, (), now, soon=timedelta(hours=7))]
+    assert picked == ["zrl", *(f"t{h}" for h in range(7))]
 
 
 # -- poll step -------------------------------------------------------------------

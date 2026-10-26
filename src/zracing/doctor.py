@@ -332,7 +332,8 @@ def _signups(config: Config, report: Report) -> None:
     except Exception as exc:
         report.add(WARN, f"sign-ups: store not read: {_short(exc)}")
         return
-    picked = candidates(events, keys, (), utcnow())
+    picked = candidates(events, keys, (), utcnow(),
+                        timedelta(hours=config.preview_hours + 1))
     report.add(OK if events else WARN,
                f"sign-ups: {len(events)} upcoming events, {len(races)} races, "
                f"{len(picked)} in the {len(keys)} series members raced lately")
