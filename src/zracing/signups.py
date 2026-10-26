@@ -1,9 +1,10 @@
 """Races the members signed up for: a "who's in?" nudge and a preview.
 
-ZwiftPower's list of the next few days' events says, for each, how many of the
-riders the bot's Zwift account follows have signed up (providers/zwift.py
-keeps that account following every member). Only those events' sign-up lists
-are read, and the members found in them get
+ZwiftPower lists the next few days' events, some 500 races, too many to read
+every sign-up list. The bot reads the lists of the races in a series the
+members have raced lately (ZRL, a league, a weekly race: the same title with
+other numbers in it), plus any ZwiftPower marks as having riders the bot's
+account follows signed up. The members found in them get
 
   * a nudge as soon as their sign-up is seen, so others can join in, and
   * a preview `preview_hours` before the start: the route, the group's best
@@ -11,17 +12,22 @@ are read, and the members found in them get
     category on ZwiftPower's own 20-minute figures for everyone signed up.
 
 A race first seen inside the preview window gets the preview only. Both are
-edited, never posted twice, as members join or drop out.
+edited, never posted twice, as members join or drop out. A one-off race, in no
+series a member has raced, goes unseen.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import html
+import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from statistics import median
 
 from zracing.bot.cards import Card
-from zracing.models import Member, Signup, Upcoming
+from zracing.models import Member, Signup, StoredResult, Upcoming
+from zracing.ratings.records import is_race
 from zracing.ratings.segments import EPOCH, KOM, SPRINT, board, clock
 from zracing.storage.base import Store
 
@@ -30,6 +36,35 @@ TOP = 10
 MAX_SEGMENTS = 4
 ROUTE_RACES = 3
 """How many past events on the same route the preview reads segments from."""
+
+
+SERIES_DAYS = 60
+"""A series counts while a member raced in it this recently."""
+MAX_CANDIDATES = 15
+"""Sign-up lists read per poll, soonest races first."""
+
+
+def series_key(title: str) -> str:
+    """A race's title without its numbers and punctuation: "ZRL 26/27 ... Race 4"
+    and "... Race 5" are one series."""
+    return " ".join(re.sub(r"[^a-z]+", " ", html.unescape(title).lower()).split())
+
+
+def series(history: Iterable[StoredResult], now: datetime) -> set[str]:
+    """The series the members raced in lately."""
+    since = now - timedelta(days=SERIES_DAYS)
+    return {series_key(s.result.event_title) for s in history
+            if is_race(s.result) and s.result.started_at and s.result.started_at >= since
+            and s.result.event_title}
+
+
+def candidates(events: Iterable[Upcoming], keys: set[str], known: Iterable[str],
+               now: datetime) -> list[Upcoming]:
+    """The upcoming races whose sign-up lists are worth reading this poll."""
+    known = set(known)
+    found = [e for e in events if e.is_race and e.start > now
+             and (e.friends or e.event_id in known or series_key(e.title) in keys)]
+    return sorted(found, key=lambda e: e.start)[:MAX_CANDIDATES]
 
 
 @dataclass(frozen=True, slots=True)

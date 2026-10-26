@@ -308,10 +308,12 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report,
 
 
 def _signups(config: Config, report: Report) -> None:
-    """What the sign-up posts run on: the upcoming list, the races on it with
-    followed riders signed up, and which members the Zwift account follows."""
+    """What the sign-up posts run on: the upcoming list, the races on it in a
+    series the members raced lately, and which members the Zwift account follows."""
+    from zracing.config import utcnow
     from zracing.providers import mapping
     from zracing.providers.zwiftpower import _fetch_upcoming
+    from zracing.signups import candidates, series
 
     try:
         rows = _fetch_upcoming().get("data") or []
@@ -321,18 +323,26 @@ def _signups(config: Config, report: Report) -> None:
     events = [e for row in rows if isinstance(row, dict)
               and (e := mapping.upcoming_from_row(row)) is not None]
     races = [e for e in events if e.is_race]
-    followed = [e for e in races if e.friends]
+    try:
+        from zracing.storage.supabase_store import SupabaseStore
+
+        store = SupabaseStore.connect(config.supabase_url, config.supabase_key)
+        members = store.list_members()
+        keys = series(store.all_results(), utcnow())
+    except Exception as exc:
+        report.add(WARN, f"sign-ups: store not read: {_short(exc)}")
+        return
+    picked = candidates(events, keys, (), utcnow())
     report.add(OK if events else WARN,
                f"sign-ups: {len(events)} upcoming events, {len(races)} races, "
-               f"{len(followed)} with followed riders signed up")
+               f"{len(picked)} in the {len(keys)} series members raced lately")
+    for event in picked[:6]:
+        report.add("", f"  {event.event_id} {event.start:%a %H:%M} {event.title[:70]}")
     if not config.zwift_follow:
-        report.add(SKIP, "following members on Zwift is off (ZWIFT_FOLLOW)")
         return
     try:
         from zracing.providers.zwift import ZwiftClient
-        from zracing.storage.supabase_store import SupabaseStore
 
-        members = SupabaseStore.connect(config.supabase_url, config.supabase_key).list_members()
         with ZwiftClient(config.zwiftpower_username, config.zwiftpower_password) as client:
             client.login()
             following = client.followees()
@@ -395,10 +405,8 @@ FOLLOWEE_KEYS = ("followeeSignedUpCount", "followeeEntrantCount", "followeeJoine
 
 
 def _zwift_view(config: Config, report: Report, event_ids: list[str]) -> None:
-    """The same events as Zwift shows them to the bot's account: whether its
-    followee counts see the sign-up that ZwiftPower's friends count missed."""
-    import time
-
+    """The same events as Zwift shows them to the bot's account, followee
+    counts included: ZwiftPower's friends count does not follow them."""
     from zracing.providers.zwift import ZwiftClient
 
     try:
@@ -410,12 +418,6 @@ def _zwift_view(config: Config, report: Report, event_ids: list[str]) -> None:
                 subgroups = [{k: g.get(k) for k in ("subgroupLabel", *FOLLOWEE_KEYS) if k in g}
                              for g in event.get("eventSubgroups") or [] if isinstance(g, dict)]
                 report.add("", f"  zwift {event_id}: {counts} subgroups={subgroups}"[:700])
-            start = int(time.time() * 1000)
-            found = client.search(start, start + 3 * 24 * 3600 * 1000)
-            followed = [(e.get("id"), e.get("followeeSignedUpCount")) for e in found
-                        if e.get("followeeSignedUpCount")]
-            report.add("", f"  zwift search: {len(found)} events in 3 days, "
-                           f"with followees signed up: {followed[:10]}")
     except Exception as exc:
         report.add(WARN, f"zwift event view: {_short(exc)}")
 
