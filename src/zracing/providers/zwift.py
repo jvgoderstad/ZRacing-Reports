@@ -92,6 +92,11 @@ class ZwiftClient:
             body = {}
         return str(body.get("status") or "IS_FOLLOWING") if isinstance(body, dict) else ""
 
+    def event(self, event_id: str) -> dict[str, Any]:
+        """One event as Zwift serves it to this account, followee counts included."""
+        body = self._get(f"/events/{event_id}")
+        return body if isinstance(body, dict) else {}
+
     def _id(self) -> int:
         if self._me is None:
             raise ZwiftError("not logged in")

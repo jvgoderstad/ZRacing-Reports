@@ -37,7 +37,15 @@ from zracing.ratings.segments import kind_for, segment_lines
 from zracing.ratings.window import cutoff
 from zracing.render.service import image_url, version
 from zracing.revision import apply_revision, is_due
-from zracing.signups import nudge_card, preview_card, riders, route_segments
+from zracing.signups import STATE_KEY as SIGNUPS_KEY
+from zracing.signups import (
+    candidates,
+    nudge_card,
+    preview_card,
+    riders,
+    route_segments,
+    series,
+)
 from zracing.storage.base import Store
 
 log = logging.getLogger(__name__)
@@ -46,7 +54,6 @@ WATCHDOG_KEY = "watchdog"
 DIGEST_KEY = "digest"
 MONTHLY_KEY = "monthly"
 HEARTBEAT_KEY = "heartbeat"
-SIGNUPS_KEY = "signups"
 FOLLOW_KEY = "zwift_follows"
 FOLLOW_RETRY = timedelta(hours=24)
 SIGNUPS_KEPT = timedelta(days=1)
@@ -758,10 +765,9 @@ class Poller:
             state = await asyncio.to_thread(self.store.get_state, SIGNUPS_KEY)
             known = {event_id: entry for event_id, entry in (state.get("events") or {}).items()
                      if datetime.fromisoformat(entry["start"]) > now - SIGNUPS_KEPT}
-            for event in events:
+            keys = series(await asyncio.to_thread(self.store.all_results), now)
+            for event in candidates(events, keys, known, now, window + timedelta(hours=1)):
                 entry = known.get(event.event_id)
-                if not event.is_race or event.start <= now or not (event.friends or entry):
-                    continue
                 signups = await asyncio.to_thread(self.provider.fetch_signups, event.event_id)
                 if signups is None:
                     continue
@@ -771,6 +777,9 @@ class Poller:
                                   "nudge": None, "preview": None}
                 changed = ids != entry["riders"]
                 entry["riders"] = ids
+                # What /upcoming lists, without asking ZwiftPower again.
+                entry |= {"title": event.title, "route": event.route,
+                          "cats": {str(r.member.zwift_id): r.signup.category for r in found}}
                 if found or entry["nudge"] or entry["preview"]:
                     known[event.event_id] = entry
                 if not found:

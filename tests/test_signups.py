@@ -13,7 +13,16 @@ from zracing.models import Segment, SegmentEffort, Signup, Upcoming
 from zracing.poller import FOLLOW_KEY, Poller
 from zracing.providers import mapping
 from zracing.providers.zwift import API, TOKEN_URL, follow_all
-from zracing.signups import field_line, nudge_card, preview_card, riders, route_segments
+from zracing.signups import (
+    candidates,
+    field_line,
+    nudge_card,
+    preview_card,
+    riders,
+    route_segments,
+    series,
+    series_key,
+)
 from zracing.storage.memory import MemoryStore
 
 
@@ -95,6 +104,50 @@ def test_route_segments_name_the_groups_best_on_the_routes_koms_and_sprints(memb
     assert lines == ["⛰ The Hill KOM: group best 1:01.2 by sondre"]
 
 
+# -- which races are read --------------------------------------------------------
+
+ZRL = "Zwift Racing League 26/27: Fast & Fresh : Open Olive League Division 2 - Race {}"
+
+
+def test_a_series_is_its_title_without_numbers():
+    assert series_key(ZRL.format(4)) == series_key(ZRL.format(5))
+    assert series_key(ZRL.format(4)) != series_key("NCF eCUP 26/27 - Sesong 1 - Runde 2")
+
+
+def test_recent_races_make_the_series_and_group_rides_do_not(members):
+    now = utcnow()
+    history = [make_stored(members[0], event_title=ZRL.format(4),
+                           started_at=now - timedelta(days=6)),
+               make_stored(members[0], race_id="2", event_title="Old Series 1",
+                           started_at=now - timedelta(days=90)),
+               make_stored(members[0], race_id="3", event_title="Coffee Ride",
+                           started_at=now - timedelta(days=2), race_type="Group ride")]
+    assert series(history, now) == {series_key(ZRL.format(4))}
+
+
+def test_candidates_are_known_followed_then_series_races():
+    now = utcnow()
+    keys = {series_key(ZRL.format(4))}
+    events = [event(hours=30, friends=0, event_id="1", title=ZRL.format(5)),
+              event(hours=10, friends=0, event_id="2", title="Some one-off race"),
+              event(hours=20, friends=2, event_id="3", title="Followed race"),
+              event(hours=5, friends=0, event_id="4", title="Already posted"),
+              event(hours=8, friends=0, event_id="5", title=ZRL.format(5), is_race=False)]
+    picked = candidates(events, keys, known={"4"}, now=now, soon=timedelta(hours=7))
+    assert [e.event_id for e in picked] == ["4", "3", "1"]
+
+
+def test_an_hourly_series_is_read_only_near_its_start_and_never_crowds_out_a_rare_one():
+    """Tour of Watopia runs every hour; a ZRL round two days out must still be read."""
+    now = utcnow()
+    tour = "Stage 4 - Race - Tour of Watopia 2026"
+    keys = {series_key(ZRL.format(4)), series_key(tour)}
+    events = [event(hours=h + 0.5, friends=0, event_id=f"t{h}", title=tour) for h in range(40)]
+    events.append(event(hours=50, friends=0, event_id="zrl", title=ZRL.format(5)))
+    picked = [e.event_id for e in candidates(events, keys, (), now, soon=timedelta(hours=7))]
+    assert picked == ["zrl", *(f"t{h}" for h in range(7))]
+
+
 # -- poll step -------------------------------------------------------------------
 
 class Provider:
@@ -163,6 +216,19 @@ async def test_the_preview_goes_out_inside_the_window_and_skips_the_nudge(config
     assert "13 riders" in publisher.posted[0].as_text()
 
 
+async def test_a_race_in_a_series_a_member_rode_is_read_without_friends(config, members):
+    store = MemoryStore(members=members)
+    store.save_result(make_stored(members[0], event_title=ZRL.format(4),
+                                  started_at=utcnow() - timedelta(days=6)))
+    provider = Provider([event(friends=0, title=ZRL.format(5)),
+                         event(friends=0, event_id="901", title="Some one-off race")],
+                        {"900": field(Signup(1001, "C"))})
+    publisher = Publisher()
+    await Poller(provider, store, publisher, config).run_cycle()
+    assert provider.signup_calls == ["900"]
+    assert [c.title for c in publisher.posted] == [f"📣 {ZRL.format(5)}"]
+
+
 async def test_group_rides_and_started_races_get_nothing(config, members):
     store = MemoryStore(members=members)
     provider = Provider([event(is_race=False), event(hours=-1, event_id="902")],
@@ -214,3 +280,21 @@ def test_follow_all_follows_only_who_is_missing():
     assert statuses == {1001: "IS_FOLLOWING", 1002: "REQUESTS_TO_FOLLOW"}
     assert ("POST", f"{API}/profiles/77/following/1002") in seen
     assert not any(url.endswith("/following/1001") for _, url in seen)
+
+
+# -- /upcoming ---------------------------------------------------------------------
+
+async def test_upcoming_lists_what_the_poll_saw(config, members):
+    from zracing.bot.views import upcoming_text
+    from zracing.signups import STATE_KEY
+
+    store = MemoryStore(members=members)
+    provider = Provider([event(title=ZRL.format(5), friends=1)],
+                        {"900": field(Signup(1001, "C"), Signup(1002, "C"))})
+    await Poller(provider, store, Publisher(), config).run_cycle()
+    text = upcoming_text(store.get_state(STATE_KEY), members, utcnow())
+    assert ZRL.format(5) in text and "jorgen (C), sondre (C)" in text
+    assert "https://www.zwift.com/events/view/900" in text
+
+    later = utcnow() + timedelta(days=5)
+    assert "No member sign-ups" in upcoming_text(store.get_state(STATE_KEY), members, later)

@@ -171,6 +171,7 @@ see what the bot would post.
 | `/race <race>` | Every member in one race, in finishing order |
 | `/recheck <race>` | Queue a re-poll of one of your races for the next cycle |
 | `/segments <segment>` | KOM and sprint boards: every member's fastest time on one segment, all time, from races and group rides |
+| `/upcoming` | Races members have signed up for over the next few days, with who's riding, as the last poll saw them |
 | `/status` | Is the bot polling? When it last ran, what that cycle did, how fresh the style ranks are — only you see it |
 | `/help` | What the bot does, and every command — only you see it |
 
@@ -219,14 +220,22 @@ result against everything stored when marking PBs.
   the route's KOMs and sprints, from earlier races on it. A race first seen
   inside those 6 hours gets the preview only.
 
-  Sign-ups are found through the bot's Zwift account: ZwiftPower shows, on its
-  list of upcoming events, how many riders the logged-in account follows have
-  signed up for each, and the bot reads only those events' lists. So the
-  account follows every member, by itself (`ZWIFT_FOLLOW`, on by default),
-  using the ZwiftPower login, which is a Zwift login. A member whose profile
-  asks to approve followers accepts the request once in the Companion app.
-  `zracing doctor` says who is followed. Zwift's API is unofficial, so this
-  can break without notice; nothing else depends on it.
+  ZwiftPower lists some 500 races over the next three days, too many to read
+  every sign-up list each poll. The bot reads the lists of races in a series a
+  member raced in the last 60 days (ZRL, a league, a weekly race: the same
+  title with other numbers), up to 15 per poll. A series with only a few races
+  in the list is read days ahead; one that runs every hour (a tour stage) only
+  within 7 hours of each start, so it gets a preview but rarely a nudge. A
+  one-off race in no such series goes unseen. `zracing doctor` lists the races it would
+  read.
+
+  The bot's Zwift account also follows every member (`ZWIFT_FOLLOW`, on by
+  default), using the ZwiftPower login, which is a Zwift login. Zwift counts,
+  per event, the followed riders signed up; ZwiftPower's own "friends" count
+  turned out not to follow those follows, so for now `zracing doctor
+  --event-search` uses Zwift's counts to explain a missed sign-up. A member
+  whose profile asks to approve followers accepts the request once in the
+  Companion app. Zwift's API is unofficial and can break without notice.
 
 ## Result revision
 

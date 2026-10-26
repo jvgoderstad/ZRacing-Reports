@@ -48,14 +48,15 @@ class Report:
             self._out(f"        → {fix}")
 
 
-def run(config: Config, zwift_id: int | None = None, out: Callable[[str], None] = print) -> bool:
+def run(config: Config, zwift_id: int | None = None, out: Callable[[str], None] = print,
+        event_search: str = "") -> bool:
     """Run every check. True when nothing failed."""
     report = Report(_out=out)
     _settings(config, report)
     _supabase(config, report)
     _webhooks(config, report)
     _discord(config, report)
-    _zwiftpower(config, zwift_id, report)
+    _zwiftpower(config, zwift_id, report, event_search)
     out("")
     out("All good." if not report.failed else "Fix the first FAIL above and run again.")
     return not report.failed
@@ -247,7 +248,8 @@ def _discord(config: Config, report: Report) -> None:
 # -- zwiftpower ---------------------------------------------------------------
 
 
-def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
+def _zwiftpower(config: Config, zwift_id: int | None, report: Report,
+                event_search: str = "") -> None:
     report.section("ZwiftPower")
     if config.missing("zwiftpower_username", "zwiftpower_password"):
         report.add(SKIP, "credentials not set")
@@ -301,13 +303,17 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         if latest:
             _segments(report, latest.race_id, kind or "race")
     _signups(config, report)
+    if event_search:
+        _find_signup(config, report, zwift_id, event_search)
 
 
 def _signups(config: Config, report: Report) -> None:
-    """What the sign-up posts run on: the upcoming list, the races on it with
-    followed riders signed up, and which members the Zwift account follows."""
+    """What the sign-up posts run on: the upcoming list, the races on it in a
+    series the members raced lately, and which members the Zwift account follows."""
+    from zracing.config import utcnow
     from zracing.providers import mapping
     from zracing.providers.zwiftpower import _fetch_upcoming
+    from zracing.signups import candidates, series
 
     try:
         rows = _fetch_upcoming().get("data") or []
@@ -317,18 +323,27 @@ def _signups(config: Config, report: Report) -> None:
     events = [e for row in rows if isinstance(row, dict)
               and (e := mapping.upcoming_from_row(row)) is not None]
     races = [e for e in events if e.is_race]
-    followed = [e for e in races if e.friends]
+    try:
+        from zracing.storage.supabase_store import SupabaseStore
+
+        store = SupabaseStore.connect(config.supabase_url, config.supabase_key)
+        members = store.list_members()
+        keys = series(store.all_results(), utcnow())
+    except Exception as exc:
+        report.add(WARN, f"sign-ups: store not read: {_short(exc)}")
+        return
+    picked = candidates(events, keys, (), utcnow(),
+                        timedelta(hours=config.preview_hours + 1))
     report.add(OK if events else WARN,
                f"sign-ups: {len(events)} upcoming events, {len(races)} races, "
-               f"{len(followed)} with followed riders signed up")
+               f"{len(picked)} in the {len(keys)} series members raced lately")
+    for event in picked[:6]:
+        report.add("", f"  {event.event_id} {event.start:%a %H:%M} {event.title[:70]}")
     if not config.zwift_follow:
-        report.add(SKIP, "following members on Zwift is off (ZWIFT_FOLLOW)")
         return
     try:
         from zracing.providers.zwift import ZwiftClient
-        from zracing.storage.supabase_store import SupabaseStore
 
-        members = SupabaseStore.connect(config.supabase_url, config.supabase_key).list_members()
         with ZwiftClient(config.zwiftpower_username, config.zwiftpower_password) as client:
             client.login()
             following = client.followees()
@@ -344,6 +359,68 @@ def _signups(config: Config, report: Report) -> None:
     for name, state in status.items():
         if state != "IS_FOLLOWING":
             report.add("", f"  {name}: {state}")
+
+
+SEARCH_LIMIT = 40
+
+
+def _find_signup(config: Config, report: Report, zwift_id: int, search: str) -> None:
+    """Upcoming events whose title contains `search`, and whether the rider is
+    on their sign-up lists: what ZwiftPower says when a sign-up goes unseen."""
+    import time
+
+    from zracing.providers.zwiftpower import _fetch_json, _fetch_upcoming
+
+    rows = [r for r in _fetch_upcoming().get("data") or []
+            if isinstance(r, dict) and search.lower() in str(r.get("t") or "").lower()]
+    report.add("", f"  events matching {search!r}: {len(rows)}"
+                   + (f" (reading the first {SEARCH_LIMIT})" if len(rows) > SEARCH_LIMIT else ""))
+    found = 0
+    found_ids: list[str] = []
+    for row in sorted(rows, key=lambda r: int(r.get("tm") or 0))[:SEARCH_LIMIT]:
+        event_id = row.get("zid") or row.get("DT_RowId")
+        try:
+            signups = _fetch_json(
+                f"https://zwiftpower.com/cache3/results/{event_id}_signups.json").get("data") or []
+        except Exception as exc:
+            report.add(WARN, f"signups {event_id}: {_short(exc)}")
+            continue
+        time.sleep(1)
+        ids = {int(s.get("zwid") or 0) for s in signups if isinstance(s, dict)}
+        if zwift_id not in ids:
+            continue
+        found += 1
+        found_ids.append(str(event_id))
+        report.add("", f"  {event_id} {str(row.get('t'))[:60]!r} tm={row.get('tm')} "
+                       f"f_t={row.get('f_t')!r} friends={row.get('friends')} "
+                       f"f_list={_sketch(row.get('f_list'))[:120]} tent={row.get('tent')} "
+                       f"tent_list={_sketch(row.get('tent_list'))[:80]} "
+                       f"signups={row.get('signups')!r} ({len(signups)} listed)")
+    report.add(OK if found else WARN, f"rider {zwift_id} is signed up for {found} of them")
+    if found_ids:
+        _zwift_view(config, report, found_ids)
+
+
+FOLLOWEE_KEYS = ("followeeSignedUpCount", "followeeEntrantCount", "followeeJoinedCount",
+                 "totalSignedUpCount", "invisibleToNonParticipants")
+
+
+def _zwift_view(config: Config, report: Report, event_ids: list[str]) -> None:
+    """The same events as Zwift shows them to the bot's account, followee
+    counts included: ZwiftPower's friends count does not follow them."""
+    from zracing.providers.zwift import ZwiftClient
+
+    try:
+        with ZwiftClient(config.zwiftpower_username, config.zwiftpower_password) as client:
+            client.login()
+            for event_id in event_ids:
+                event = client.event(event_id)
+                counts = {k: event.get(k) for k in FOLLOWEE_KEYS}
+                subgroups = [{k: g.get(k) for k in ("subgroupLabel", *FOLLOWEE_KEYS) if k in g}
+                             for g in event.get("eventSubgroups") or [] if isinstance(g, dict)]
+                report.add("", f"  zwift {event_id}: {counts} subgroups={subgroups}"[:700])
+    except Exception as exc:
+        report.add(WARN, f"zwift event view: {_short(exc)}")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
