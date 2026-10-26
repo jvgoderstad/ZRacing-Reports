@@ -196,11 +196,11 @@ def register(config: Config, endpoint: str | None) -> int:
     return 0
 
 
-def doctor(config: Config, zwift_id: int | None) -> int:
+def doctor(config: Config, zwift_id: int | None, event_search: str = "") -> int:
     from zracing import doctor as checks
 
     print(f"zracing doctor — {utcnow():%Y-%m-%d %H:%M} UTC")
-    return 0 if checks.run(config, zwift_id) else 1
+    return 0 if checks.run(config, zwift_id, event_search=event_search) else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -212,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("doctor", help="check every part of the setup")
     p.add_argument("--zwift-id", type=int, help="also log in to ZwiftPower and fetch this rider")
+    p.add_argument("--event-search", default="",
+                   help="with --zwift-id: find the rider on upcoming events with this in the title")
 
     p = sub.add_parser("register", help="register the slash commands with Discord")
     p.add_argument("--endpoint", help="also set the Interactions Endpoint URL to this")
@@ -251,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     config = Config.from_env()
 
     if args.command == "doctor":
-        return doctor(config, args.zwift_id)
+        return doctor(config, args.zwift_id, args.event_search)
     if args.command == "register":
         return register(config, args.endpoint)
     if args.command == "poll":

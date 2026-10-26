@@ -48,14 +48,15 @@ class Report:
             self._out(f"        → {fix}")
 
 
-def run(config: Config, zwift_id: int | None = None, out: Callable[[str], None] = print) -> bool:
+def run(config: Config, zwift_id: int | None = None, out: Callable[[str], None] = print,
+        event_search: str = "") -> bool:
     """Run every check. True when nothing failed."""
     report = Report(_out=out)
     _settings(config, report)
     _supabase(config, report)
     _webhooks(config, report)
     _discord(config, report)
-    _zwiftpower(config, zwift_id, report)
+    _zwiftpower(config, zwift_id, report, event_search)
     out("")
     out("All good." if not report.failed else "Fix the first FAIL above and run again.")
     return not report.failed
@@ -247,7 +248,8 @@ def _discord(config: Config, report: Report) -> None:
 # -- zwiftpower ---------------------------------------------------------------
 
 
-def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
+def _zwiftpower(config: Config, zwift_id: int | None, report: Report,
+                event_search: str = "") -> None:
     report.section("ZwiftPower")
     if config.missing("zwiftpower_username", "zwiftpower_password"):
         report.add(SKIP, "credentials not set")
@@ -301,6 +303,8 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report) -> None:
         if latest:
             _segments(report, latest.race_id, kind or "race")
     _signups(config, report)
+    if event_search:
+        _find_signup(report, zwift_id, event_search)
 
 
 def _signups(config: Config, report: Report) -> None:
@@ -344,6 +348,42 @@ def _signups(config: Config, report: Report) -> None:
     for name, state in status.items():
         if state != "IS_FOLLOWING":
             report.add("", f"  {name}: {state}")
+
+
+SEARCH_LIMIT = 40
+
+
+def _find_signup(report: Report, zwift_id: int, search: str) -> None:
+    """Upcoming events whose title contains `search`, and whether the rider is
+    on their sign-up lists: what ZwiftPower says when a sign-up goes unseen."""
+    import time
+
+    from zracing.providers.zwiftpower import _fetch_json, _fetch_upcoming
+
+    rows = [r for r in _fetch_upcoming().get("data") or []
+            if isinstance(r, dict) and search.lower() in str(r.get("t") or "").lower()]
+    report.add("", f"  events matching {search!r}: {len(rows)}"
+                   + (f" (reading the first {SEARCH_LIMIT})" if len(rows) > SEARCH_LIMIT else ""))
+    found = 0
+    for row in sorted(rows, key=lambda r: int(r.get("tm") or 0))[:SEARCH_LIMIT]:
+        event_id = row.get("zid") or row.get("DT_RowId")
+        try:
+            signups = _fetch_json(
+                f"https://zwiftpower.com/cache3/results/{event_id}_signups.json").get("data") or []
+        except Exception as exc:
+            report.add(WARN, f"signups {event_id}: {_short(exc)}")
+            continue
+        time.sleep(1)
+        ids = {int(s.get("zwid") or 0) for s in signups if isinstance(s, dict)}
+        if zwift_id not in ids:
+            continue
+        found += 1
+        report.add("", f"  {event_id} {str(row.get('t'))[:60]!r} tm={row.get('tm')} "
+                       f"f_t={row.get('f_t')!r} friends={row.get('friends')} "
+                       f"f_list={_sketch(row.get('f_list'))[:120]} tent={row.get('tent')} "
+                       f"tent_list={_sketch(row.get('tent_list'))[:80]} "
+                       f"signups={row.get('signups')!r} ({len(signups)} listed)")
+    report.add(OK if found else WARN, f"rider {zwift_id} is signed up for {found} of them")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")

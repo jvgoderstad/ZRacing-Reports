@@ -20,6 +20,9 @@ on:
       zwift_id:
         description: "A Zwift rider id, to test the ZwiftPower login (optional)"
         required: false
+      event_search:
+        description: "With a Zwift id: find them on upcoming events whose title has this (optional)"
+        required: false
       interactions_url:
         description: "https://<project>.vercel.app/api/interactions — sets it in Discord (optional)"
         required: false
@@ -56,4 +59,5 @@ jobs:
       - name: Doctor
         env:
           ZWIFT_ID: ${{ inputs.zwift_id }}
-        run: zracing doctor ${ZWIFT_ID:+--zwift-id "$ZWIFT_ID"}
+          EVENT_SEARCH: ${{ inputs.event_search }}
+        run: zracing doctor ${ZWIFT_ID:+--zwift-id "$ZWIFT_ID"} ${EVENT_SEARCH:+--event-search "$EVENT_SEARCH"}
