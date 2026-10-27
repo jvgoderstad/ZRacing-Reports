@@ -950,28 +950,30 @@ def _field_panel(c: Canvas, g: Group) -> None:
     """One category: every rider signed up as a dot on a W/kg line, the
     members in orange, then each member's rank in it."""
     row_h = 58
-    strip_h = 150
-    h = 74 + strip_h + row_h * len(g.members) + 18
     x0, y0 = PAD, c.y
-    c.panel(x0, y0, INNER, h)
-    title = f"Cat {g.category} · {g.riders} riders" if g.category else f"{g.riders} riders"
-    c.label(x0 + 24, y0 + 24, title.upper())
+    left, right = x0 + 40, x0 + INNER - 40
     field = g.field
     mine = [w for _, w in g.members if w]
     values = field + mine
+    lo = math.floor(min(values) * 2) / 2 if values else 0.0
+    hi = max(math.ceil(max(values) * 2) / 2, lo + 1) if values else 1.0
+
+    def px(v: float) -> float:
+        return left + (v - lo) / (hi - lo) * (right - left)
+
+    # ZwiftPower rounds to 0.1 W/kg, so riders pile up: the strip grows with
+    # the tallest pile instead of running it into the labels.
+    tallest = max(Counter(round((px(v) - left) / 13) for v in field).values(), default=0)
+    strip_h = max(150, 13 * tallest + 92)
+    h = 74 + strip_h + row_h * len(g.members) + 18
+    c.panel(x0, y0, INNER, h)
+    title = f"Cat {g.category} · {g.riders} riders" if g.category else f"{g.riders} riders"
+    c.label(x0 + 24, y0 + 24, title.upper())
     if values:
         med = median(field) if field else None
         top = field[:10]
         top_avg = sum(top) / len(top) if top else None
-        lo = math.floor(min(values) * 2) / 2
-        hi = math.ceil(max(values) * 2) / 2
-        if hi - lo < 1:
-            hi = lo + 1
-        left, right = x0 + 40, x0 + INNER - 40
         axis = y0 + 74 + strip_h - 40
-
-        def px(v: float) -> float:
-            return left + (v - lo) / (hi - lo) * (right - left)
 
         tick = lo
         while tick <= hi + 1e-9:
