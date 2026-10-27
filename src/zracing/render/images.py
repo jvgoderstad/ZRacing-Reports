@@ -7,8 +7,11 @@ every card can be rendered in a test, or locally with sample data to look at.
 
 from __future__ import annotations
 
+import math
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
+from statistics import median
 
 from zracing import labels
 from zracing.bot.cards import format_gap, group_order
@@ -65,6 +68,7 @@ from zracing.render.canvas import (
     Series,
     podium_colour,
 )
+from zracing.signups import Group, Preview, SegmentBest
 
 INNER = WIDTH - 2 * PAD
 HALF = (INNER - GAP) / 2
@@ -907,6 +911,132 @@ def segment_card(segment: Segment, rows: Sequence[SegmentRow]) -> bytes:
     c.y += h + GAP
     _footer(c, "Races and group rides · times from ZwiftPower", "zRacing Reports")
     return c.png()
+
+
+# -- race preview -------------------------------------------------------------------
+
+
+def preview_card(p: Preview) -> bytes:
+    """A race some members signed up for: where each stands on 20-minute W/kg
+    among everyone signed up in their category, and the group's bests on the
+    route's KOMs and sprints."""
+    c = Canvas()
+    riding = sum(len(g.members) for g in p.groups)
+    where = " · ".join(b for b in (p.route, f"{p.start:%a %-d %b · %H:%M} UTC") if b)
+    # "ZRL 26/27: Fast & Fresh : Open Olive League Division 2 - Race 5" does not
+    # fit: the series goes above, the part that says which race is the title.
+    title, lead = p.title, ""
+    if c.width_of(title, 44, "bold") > INNER and ":" in title:
+        *parts, title = [part.strip() for part in p.title.split(":")]
+        lead = " · ".join(part for part in parts if part)
+    _header(c, title, lead or where, "zRacing Reports · race preview")
+    if lead:
+        c.y -= 12
+        c.text(PAD, c.y, where, 26, fill=MUTED, max_width=INNER)
+        c.y += 52
+    _chips(c, [(str(riding), "of us riding"),
+               (str(sum(g.riders for g in p.groups)), "signed up in our cats"),
+               (" ".join(g.category or "—" for g in p.groups), "categories")])
+    for group in p.groups:
+        _field_panel(c, group)
+    if p.segments:
+        _segment_bests(c, p.segments)
+    _footer(c, "20-min W/kg: ZwiftPower's 90-day best, everyone signed up",
+            f"event {p.event_id}")
+    return c.png()
+
+
+def _field_panel(c: Canvas, g: Group) -> None:
+    """One category: every rider signed up as a dot on a W/kg line, the
+    members in orange, then each member's rank in it."""
+    row_h = 58
+    strip_h = 150
+    h = 74 + strip_h + row_h * len(g.members) + 18
+    x0, y0 = PAD, c.y
+    c.panel(x0, y0, INNER, h)
+    title = f"Cat {g.category} · {g.riders} riders" if g.category else f"{g.riders} riders"
+    c.label(x0 + 24, y0 + 24, title.upper())
+    field = g.field
+    mine = [w for _, w in g.members if w]
+    values = field + mine
+    if values:
+        med = median(field) if field else None
+        top = field[:10]
+        top_avg = sum(top) / len(top) if top else None
+        lo = math.floor(min(values) * 2) / 2
+        hi = math.ceil(max(values) * 2) / 2
+        if hi - lo < 1:
+            hi = lo + 1
+        left, right = x0 + 40, x0 + INNER - 40
+        axis = y0 + 74 + strip_h - 40
+
+        def px(v: float) -> float:
+            return left + (v - lo) / (hi - lo) * (right - left)
+
+        tick = lo
+        while tick <= hi + 1e-9:
+            x = px(tick)
+            c.draw.line((x, axis, x, axis + 8), fill=GRID, width=2)
+            c.text(x, axis + 12, f"{tick:.1f}", 18, fill=MUTED, anchor="ma")
+            tick += 0.5
+        c.draw.line((left, axis, right, axis), fill=GRID, width=2)
+        marks = [(med, GOLD, "median", 0)]
+        if len(field) > len(top):
+            marks.append((top_avg, GOOD, f"top {len(top)}", 24))
+        for v, colour, text, row in marks:
+            if v is None:
+                continue
+            x = px(v)
+            c.draw.line((x, axis - strip_h + 62 + row, x, axis), fill=colour, width=2)
+            c.text(x, axis - strip_h + 36 + row, f"{text} {v:.1f}", 18, "semibold",
+                   fill=colour, anchor="ma")
+        # Everyone signed up, stacked where they fall; the members in orange.
+        ours = Counter(mine)
+        stacks: dict[int, int] = {}
+        for v in sorted(field):
+            slot = round((px(v) - left) / 13)
+            n = stacks.get(slot, 0)
+            stacks[slot] = n + 1
+            x, y = left + slot * 13, axis - 12 - n * 13
+            if ours[v]:
+                ours[v] -= 1
+                c.dot(x, y, 8, ACCENT)
+            else:
+                c.dot(x, y, 5.5, MUTED)
+    y = y0 + 74 + strip_h
+    ranked = sorted(field, reverse=True)
+    for i, (name, v) in enumerate(g.members):
+        ry = y + i * row_h
+        c.draw.line((x0 + 24, ry - 6, x0 + INNER - 24, ry - 6), fill=GRID, width=1)
+        c.dot(x0 + 34, ry + 22, 7, ACCENT)
+        c.text(x0 + 52, ry + 6, name, 26, "semibold", max_width=440)
+        if not v:
+            c.text(x0 + INNER - 24, ry + 6, "no 90-day figure", 22, fill=MUTED, anchor="ra")
+            continue
+        rank = 1 + sum(1 for w in ranked if w > v)
+        c.text(x0 + INNER - 24, ry + 2, f"{v:.1f} W/kg", 28, "bold", anchor="ra")
+        bits = [f"#{rank} of {len(ranked)}"]
+        if ranked:
+            delta = v - median(ranked)
+            bits.append(f"{delta:+.1f} vs median")
+        c.text(x0 + INNER - 190, ry + 8, " · ".join(bits), 20, fill=MUTED, anchor="ra")
+    c.y += h + GAP
+
+
+def _segment_bests(c: Canvas, bests: Sequence[SegmentBest]) -> None:
+    row_h = 56
+    h = 70 + row_h * len(bests) + 10
+    c.panel(PAD, c.y, INNER, h)
+    c.label(PAD + 24, c.y + 24, "KOMS & SPRINTS · OUR BEST ON THIS ROUTE")
+    for i, best in enumerate(bests):
+        ry = c.y + 70 + i * row_h
+        w = c.pill(PAD + 24, ry, best.kind.upper(), BLUE if best.kind == "KOM" else GOLD,
+                   "#1b1a20", size=17)
+        c.text(PAD + 24 + w + 14, ry + 2, best.name, 26, "semibold", max_width=480)
+        c.text(PAD + INNER - 24, ry, clock(best.seconds), 28, "bold", anchor="ra")
+        c.text(PAD + INNER - 150, ry + 6, best.holder, 21, fill=MUTED, anchor="ra",
+               max_width=260)
+    c.y += h + GAP
 
 
 # -- form -------------------------------------------------------------------------

@@ -215,9 +215,11 @@ result against everything stored when marking PBs.
   Companion app): who's riding, when (in each reader's own time zone), the
   route, and a link to sign up. Edited as more members join.
 - **A race preview** 6 hours before the start (`PREVIEW_HOURS`, 0 turns both
-  off): for each member, the riders signed up in their category and where they
-  rank among them on ZwiftPower's 20-minute W/kg; and the group's best times on
-  the route's KOMs and sprints, from earlier races on it. A race first seen
+  off), an image like the other cards: for each members' category, everyone
+  signed up as a dot on a 20-minute W/kg line (ZwiftPower's 90-day best), with
+  the median and top-10 average, and each member's rank in it; then the group's
+  best times on the route's KOMs and sprints, from earlier races on it. The
+  start time stays text above the image, in each reader's own time zone. A race first seen
   inside those 6 hours gets the preview only.
 
   ZwiftPower lists some 500 races over the next three days, too many to read

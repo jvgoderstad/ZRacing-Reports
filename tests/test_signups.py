@@ -14,12 +14,14 @@ from zracing.poller import FOLLOW_KEY, Poller
 from zracing.providers import mapping
 from zracing.providers.zwift import API, TOKEN_URL, follow_all
 from zracing.signups import (
+    SegmentBest,
     candidates,
     field_line,
     nudge_card,
     preview_card,
     riders,
     route_segments,
+    segment_text,
     series,
     series_key,
 )
@@ -70,7 +72,7 @@ def test_the_field_line_ranks_a_member_in_their_category(members):
     me = Signup(1001, "C", wkg_20m=2.95)
     line = field_line(riders([me], members)[0], field(me, Signup(7, "B", wkg_20m=4.0)))
     assert line.startswith("**jorgen** · Cat C · 13 riders")
-    assert "#3 of 13 on 20-min W/kg (3.0)" in line  # behind 3.1 and 3.0; the B rider aside
+    assert "#3 of 13 on 90-day 20-min W/kg (3.0)" in line  # behind 3.1 and 3.0; the B rider aside
 
 
 def test_the_nudge_names_who_is_in_and_links_to_zwift(members):
@@ -86,7 +88,7 @@ def test_the_nudge_names_who_is_in_and_links_to_zwift(members):
 def test_the_preview_shows_the_field_and_the_route_segments(members):
     me = Signup(1001, "C", wkg_20m=2.5)
     card = preview_card(event(hours=5), riders([me], members), field(me),
-                        ["⛰ The Hill KOM: group best 1:01.2 by sondre"])
+                        [SegmentBest("KOM", "The Hill KOM", 61.2, "sondre")])
     text = card.as_text()
     assert "jorgen** · Cat C · 13 riders" in text and "The Hill KOM" in text
 
@@ -100,8 +102,8 @@ def test_route_segments_name_the_groups_best_on_the_routes_koms_and_sprints(memb
         SegmentEffort("1", 1001, 134, 63.0), SegmentEffort("1", 1001, 9, 600.0),
         SegmentEffort("2", 1002, 134, 61.2),
     ])
-    lines = route_segments(event(), store, members)
-    assert lines == ["⛰ The Hill KOM: group best 1:01.2 by sondre"]
+    bests = route_segments(event().route, store, members)
+    assert [segment_text(b) for b in bests] == ["⛰ The Hill KOM: group best 1:01.2 by sondre"]
 
 
 # -- which races are read --------------------------------------------------------
@@ -298,3 +300,28 @@ async def test_upcoming_lists_what_the_poll_saw(config, members):
 
     later = utcnow() + timedelta(days=5)
     assert "No member sign-ups" in upcoming_text(store.get_state(STATE_KEY), members, later)
+
+
+async def test_the_preview_is_an_image_drawn_from_the_stored_sign_ups(config, members):
+    from dataclasses import replace as swap
+
+    from zracing.render.service import NotFound, render
+    from zracing.signups import load_preview
+
+    config = swap(config, public_url="https://example.vercel.app")
+    store = MemoryStore(members=members)
+    me, mate = Signup(1001, "C", wkg_20m=2.5), Signup(1002, "D", wkg_20m=2.2)
+    provider = Provider([event(hours=5, title=ZRL.format(5))], {"900": field(me, mate)})
+    publisher = Publisher()
+    await Poller(provider, store, publisher, config).run_cycle()
+
+    card = publisher.posted[0]
+    assert card.image_url and "kind=preview" in card.image_url and "event=900" in card.image_url
+    assert "<t:" in card.to_embed_dict()["description"]  # the time stays text
+
+    preview = load_preview("900", store)
+    assert [(g.category, g.riders, g.members) for g in preview.groups] == [
+        ("C", 13, [("jorgen", 2.5)]), ("D", 1, [("sondre", 2.2)])]
+    assert render("preview", {"event": "900"}, store)[:4] == b"\x89PNG"
+    with pytest.raises(NotFound):
+        render("preview", {"event": "nope"}, store)
