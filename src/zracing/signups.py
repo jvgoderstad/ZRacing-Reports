@@ -147,19 +147,28 @@ def field_line(rider: Rider, signups: Sequence[Signup]) -> str:
         return head
     rank = 1 + sum(1 for value in figures if value > mine)
     top = figures[:TOP]
-    return (f"{head} · #{rank} of {len(figures)} on 20-min W/kg ({mine:.1f}) · "
+    return (f"{head} · #{rank} of {len(figures)} on 90-day 20-min W/kg ({mine:.1f}) · "
             f"median {median(figures):.1f} · top {len(top)} {sum(top) / len(top):.1f}")
 
 
-def route_segments(event: Upcoming, store: Store, members: Sequence[Member]) -> list[str]:
-    """The group's best on each KOM and sprint of the route, from the latest
+@dataclass(frozen=True, slots=True)
+class SegmentBest:
+    kind: str
+    name: str
+    seconds: float
+    holder: str
+
+
+def route_segments(route: str | None, store: Store,
+                   members: Sequence[Member]) -> list[SegmentBest]:
+    """The group's best on each KOM and sprint of a route, from the latest
     events on it the members rode."""
-    if not event.route:
+    if not route:
         return []
     seen: list[str] = []
     for stored in sorted(store.all_results(), key=lambda s: s.result.started_at or EPOCH,
                          reverse=True):
-        if stored.result.route == event.route and stored.race_id not in seen:
+        if stored.result.route == route and stored.race_id not in seen:
             seen.append(stored.race_id)
         if len(seen) == ROUTE_RACES:
             break
@@ -170,24 +179,82 @@ def route_segments(event: Upcoming, store: Store, members: Sequence[Member]) -> 
     segments = store.segments()
     ids = [sid for sid in ids if (seg := segments.get(sid)) and seg.kind in (KOM, SPRINT)]
     efforts = store.efforts(segment_ids=ids[:MAX_SEGMENTS]) if ids else []
-    lines = []
+    found = []
     for sid in ids[:MAX_SEGMENTS]:
         if rows := board(sid, efforts, members):
-            seg, best = segments[sid], rows[0]
-            icon = "⛰" if seg.kind == KOM else "⚡"
-            lines.append(f"{icon} {seg.name}: group best {clock(best.effort.seconds)} "
-                         f"by {best.member.display_name}")
-    return lines
+            found.append(SegmentBest(segments[sid].kind, segments[sid].name,
+                                     rows[0].effort.seconds, rows[0].member.display_name))
+    return found
+
+
+def segment_text(best: SegmentBest) -> str:
+    icon = "⛰" if best.kind == KOM else "⚡"
+    return f"{icon} {best.name}: group best {clock(best.seconds)} by {best.holder}"
+
+
+def field_state(found: Sequence[Rider], signups: Sequence[Signup]) -> dict:
+    """What the preview image is drawn from, kept with the race's sign-up state:
+    each members' category's 20-minute figures, best first, and its size."""
+    cats = {r.signup.category for r in found}
+    return {
+        "field": {cat: sorted((s.wkg_20m for s in signups if s.category == cat and s.wkg_20m),
+                              reverse=True) for cat in cats},
+        "sizes": {cat: sum(1 for s in signups if s.category == cat) for cat in cats},
+        "wkg": {str(r.member.zwift_id): r.signup.wkg_20m for r in found},
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class Group:
+    category: str
+    riders: int
+    """Everyone signed up in the category."""
+    field: list[float]
+    """The 20-minute figures of those with one, best first."""
+    members: list[tuple[str, float | None]]
+
+
+@dataclass(frozen=True, slots=True)
+class Preview:
+    event_id: str
+    title: str
+    start: datetime
+    route: str | None
+    groups: list[Group]
+    segments: list[SegmentBest]
+
+
+def load_preview(event_id: str, store: Store) -> Preview | None:
+    """A race's preview, from what the poll stored about its sign-ups."""
+    entry = (store.get_state(STATE_KEY).get("events") or {}).get(event_id)
+    if not entry or not entry.get("riders") or "field" not in entry:
+        return None
+    members = store.list_members()
+    names = {str(m.zwift_id): m.display_name for m in members}
+    cats = entry.get("cats") or {}
+    groups = []
+    for cat in sorted(entry["field"], key=lambda c: c or "~"):
+        mine = sorted(((names.get(str(z), str(z)), entry["wkg"].get(str(z)))
+                       for z in entry["riders"] if cats.get(str(z), "") == cat),
+                      key=lambda m: -(m[1] or 0))
+        groups.append(Group(cat, entry["sizes"].get(cat, 0), entry["field"][cat], mine))
+    return Preview(event_id, entry.get("title") or f"Event {event_id}",
+                   datetime.fromisoformat(entry["start"]), entry.get("route"), groups,
+                   route_segments(entry.get("route"), store, members))
 
 
 def preview_card(event: Upcoming, found: Sequence[Rider], signups: Sequence[Signup],
-                 segment_lines: Sequence[str] = ()) -> Card:
+                 segments: Sequence[SegmentBest] = ()) -> Card:
+    """The preview as text; the poll adds the image. The time stays text either
+    way: Discord shows it in each reader's own time zone, an image cannot."""
     lines = []
     if (place := where(event)) is not None:
         lines += [place, ""]
     lines += [field_line(rider, signups) for rider in found]
-    if segment_lines:
-        lines += ["", *segment_lines]
+    if segments:
+        lines += ["", *map(segment_text, segments)]
+    riding = f"🚴 {len(found)} of us riding: {_names(found)}"
     return Card(title=f"🔜 {event.title}"[:250], subtitle=when(event), lines=lines,
-                footer="ZRacing Reports · preview · ZwiftPower's 20-min figures",
-                colour=0xF97316, url=zwift_url(event.event_id))
+                footer="ZRacing Reports · preview · ZwiftPower's 90-day best 20-min W/kg",
+                colour=0xF97316, url=zwift_url(event.event_id),
+                summary=f"{when(event)}\n{riding}")

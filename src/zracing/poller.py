@@ -40,6 +40,7 @@ from zracing.revision import apply_revision, is_due
 from zracing.signups import STATE_KEY as SIGNUPS_KEY
 from zracing.signups import (
     candidates,
+    field_state,
     nudge_card,
     preview_card,
     riders,
@@ -779,16 +780,24 @@ class Poller:
                 entry["riders"] = ids
                 # What /upcoming lists, without asking ZwiftPower again.
                 entry |= {"title": event.title, "route": event.route,
-                          "cats": {str(r.member.zwift_id): r.signup.category for r in found}}
+                          "cats": {str(r.member.zwift_id): r.signup.category for r in found},
+                          **field_state(found, signups)}
                 if found or entry["nudge"] or entry["preview"]:
                     known[event.event_id] = entry
                 if not found:
                     continue
                 if event.start - now <= window:
                     if entry["preview"] is None or changed:
-                        segments = await asyncio.to_thread(route_segments, event, self.store,
-                                                           members)
+                        segments = await asyncio.to_thread(route_segments, event.route,
+                                                           self.store, members)
                         card = preview_card(event, found, signups, segments)
+                        card.image_url = image_url(
+                            self.config, "preview", version(card.as_text(), entry["field"]),
+                            event=event.event_id)
+                        # The image is drawn from the stored state: store it before
+                        # anyone asks for it.
+                        await asyncio.to_thread(self.store.set_state, SIGNUPS_KEY,
+                                                {"events": known})
                         entry["preview"] = await self._post_or_edit(entry["preview"], card)
                 elif entry["nudge"] is None or changed:
                     entry["nudge"] = await self._post_or_edit(entry["nudge"],

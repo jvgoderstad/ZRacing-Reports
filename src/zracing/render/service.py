@@ -22,7 +22,7 @@ from zracing.config import Config
 from zracing.storage.base import Store
 
 KINDS = ("result", "group", "profile", "records", "h2h", "standings", "series", "digest",
-         "leaderboard", "form", "monthly", "style", "segment", "ping")
+         "leaderboard", "form", "monthly", "style", "segment", "preview", "ping")
 
 
 @lru_cache(maxsize=1)
@@ -34,7 +34,8 @@ def design() -> str:
     version gives each image a new URL whenever the drawing code changes."""
     root = Path(__file__).resolve().parent.parent
     files = sorted([*root.glob("render/*.py"), *root.glob("ratings/*.py"),
-                    root / "monthly.py", root / "digest.py", root / "series.py"])
+                    root / "monthly.py", root / "digest.py", root / "series.py",
+                    root / "signups.py"])
     digest = hashlib.sha1()
     for path in files:
         digest.update(path.read_bytes())
@@ -141,6 +142,14 @@ def render(kind: str, params: dict[str, str], store: Store, window_days: int = 9
         history = windowed(store, window_days)
         return images.style_card(style(member, store.list_members(), history, load(store)),
                                  days=window_days)
+
+    if kind == "preview":
+        from zracing.signups import load_preview
+
+        preview = load_preview(params["event"], store)
+        if preview is None:
+            raise NotFound
+        return images.preview_card(preview)
 
     if kind == "segment":
         from zracing.ratings.segments import board
