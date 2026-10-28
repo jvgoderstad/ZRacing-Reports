@@ -36,6 +36,7 @@ create table if not exists results (
   member_id          bigint      not null references members(id) on delete cascade,
   race_id            bigint      not null references races(id)   on delete cascade,
 
+  category           text,  -- the pen this member rode; races.category is one member's
   position_cat       integer,
   position_overall   integer,
   field_size_cat     integer,
@@ -100,6 +101,7 @@ alter table results add column if not exists avg_hr    integer;
 alter table results add column if not exists max_hr    integer;
 alter table results add column if not exists weight_kg numeric;
 alter table races   add column if not exists race_type text;
+alter table results add column if not exists category  text;
 
 -- Everyone's power curve in the members' races, members or not: the population
 -- /style ranks a rider against. Keyed by ZwiftPower's own ids; no link to the

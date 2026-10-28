@@ -152,6 +152,7 @@ class SupabaseStore:
         payload = {
             "member_id": member_id,
             "race_id": self._race_row_id(result),
+            "category": result.category,
             "position_cat": result.position_cat,
             "position_overall": result.position_overall,
             "field_size_cat": result.field_size_cat,
@@ -279,7 +280,9 @@ class SupabaseStore:
             race_type=race.get("race_type"),
             distance_km=race.get("distance_km"),
             started_at=_dt(race.get("started_at")),
-            category=race.get("category") or "",
+            # Each member's own pen; the race's is only whoever was stored
+            # first, and rows from before results kept their own fall back to it.
+            category=row.get("category") or race.get("category") or "",
             position_cat=row.get("position_cat"),
             position_overall=row.get("position_overall"),
             field_size_cat=row.get("field_size_cat"),
