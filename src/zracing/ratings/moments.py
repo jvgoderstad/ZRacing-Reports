@@ -27,7 +27,7 @@ def _by_start(results: list[RaceResult]) -> list[RaceResult]:
 
 
 def milestones(stored: StoredResult, history: Iterable[StoredResult]) -> list[str]:
-    """["25th race tracked", "First recorded podium", "Up to Cat B"]"""
+    """["25th race tracked", "First recorded podium", "First race in Cat B"]"""
     result = stored.result
     if not counts(result):
         return []
@@ -42,10 +42,12 @@ def milestones(stored: StoredResult, history: Iterable[StoredResult]) -> list[st
         found.append("First recorded win")
     elif place and place <= 3 and not any(p <= 3 for p in places):
         found.append("First recorded podium")
+    # The pen ridden, not the rider's category: racing up (a ZRL team's pen)
+    # is no upgrade, so only a first race in a pen above every earlier one counts.
     rank = _category_rank(result.category)
-    previous = next((r for r in reversed(before) if _category_rank(r.category) is not None), None)
-    if rank is not None and previous is not None and rank > _category_rank(previous.category):
-        found.append(f"Up to Cat {result.category.strip().upper()}")
+    ranks = [r for r in (_category_rank(e.category) for e in before) if r is not None]
+    if rank is not None and ranks and rank > max(ranks):
+        found.append(f"First race in Cat {result.category.strip().upper()}")
     return found
 
 

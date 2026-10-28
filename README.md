@@ -205,7 +205,8 @@ result against everything stored when marking PBs.
   from 07:00 UTC (`DIGEST_HOUR`): races per rider, wins, podiums, PBs, races
   ridden together. Built from stored results; it costs ZwiftPower nothing.
 - **Milestones** on a card: 10th, 25th, 50th… race tracked, first recorded win
-  or podium, and moving up a category.
+  or podium, and a first race in a higher pen than ever before (racing up
+  again, as in a ZRL team's pen, is not one).
 - **Rivalry lines** on a card: "First time ahead of Sondre in 4 races", "3 in a
   row ahead of Erik" — from earlier races the two of you rode together.
 - **Monthly awards** on the 1st (`MONTHLY_AWARDS`, on by default) from

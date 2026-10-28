@@ -27,7 +27,15 @@ def test_tenth_race_and_first_podium(members):
 def test_first_win_and_category_upgrade(members):
     before = race(members[0], 1, position_cat=2, category="C")
     win = race(members[0], 2, position_cat=1, category="B")
-    assert milestones(win, [before, win]) == ["First recorded win", "Up to Cat B"]
+    assert milestones(win, [before, win]) == ["First recorded win", "First race in Cat B"]
+
+
+def test_racing_up_again_after_a_lower_pen_is_no_milestone(members):
+    """ZRL in C, a cup race in D, ZRL in C again: nothing new about Cat C."""
+    zrl = race(members[0], 1, category="C")
+    cup = race(members[0], 2, category="D")
+    again = race(members[0], 3, category="C")
+    assert milestones(again, [zrl, cup, again]) == []
 
 
 def test_a_dq_is_never_a_milestone(members):
