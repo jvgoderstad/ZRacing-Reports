@@ -3,16 +3,16 @@
 # State lives in Supabase, so each run starts cold and picks up exactly where
 # the last one left off.
 #
-# Who starts it: a pg_cron job in Supabase, every 30 minutes at :07 and :37,
-# through the workflow_dispatch API (db/timer.sql). GitHub's own schedule
-# proved unreliable — it skipped hours of slots on this repository — so the
-# cron below is only a 3-hourly safety net in case the timer stops.
+# Who starts it: a pg_cron job in Supabase, every hour at :07, through the
+# workflow_dispatch API (db/timer.sql). GitHub's own schedule proved unreliable
+# — it skipped hours of slots on this repository — so the cron below is only a
+# 3-hourly safety net in case the timer stops.
 #
 # Minutes: Actions bills each run rounded up to a whole minute, and a run here
-# takes well under one, so 48 timer runs plus 8 fallback runs a day is about
-# 1,700 minutes a month — inside the 2,000 free on a private repo. Keep the job
-# under a minute, and do not bring the fallback back to every 30 minutes: on
-# the days both fire, the overrun is silent and the poller just stops.
+# takes under one, so 24 timer runs plus 8 fallback runs a day is about 960
+# minutes a month, inside the 2,000 free on a private repo. Every 30 minutes came
+# close to the limit. Keep the job under a minute: on the days the limit is hit,
+# the overrun is silent and the poller just stops.
 name: poll
 
 on:

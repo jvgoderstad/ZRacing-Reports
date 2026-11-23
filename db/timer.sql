@@ -1,4 +1,4 @@
--- The poll timer: Supabase starts the GitHub poll workflow every 30 minutes.
+-- The poll timer: Supabase starts the GitHub poll workflow every hour, at :07.
 --
 -- GitHub's own schedule skips slots for hours at a time on a quiet repository.
 -- pg_cron here is on time, and pg_net makes the API call. Run this once in the
@@ -56,4 +56,6 @@ $$;
 
 revoke all on function private.dispatch_poll() from public, anon, authenticated;
 
-select cron.schedule('zracing-poll', '7,37 * * * *', 'select private.dispatch_poll()');
+-- Hourly, not every 30 minutes: Actions minutes on a private repo are 2,000 a
+-- month, and half-hourly runs came close.
+select cron.schedule('zracing-poll', '7 * * * *', 'select private.dispatch_poll()');

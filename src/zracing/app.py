@@ -1,6 +1,6 @@
 """The `zracing` command.
 
-    GitHub Actions   zracing poll        one poll cycle, every 30 minutes
+    GitHub Actions   zracing poll        one poll cycle, every hour
     Vercel           api/interactions.py the slash commands
     Supabase         state
     Discord webhook  how cards get posted and patched
