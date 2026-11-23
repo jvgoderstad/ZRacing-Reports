@@ -65,7 +65,7 @@ class Config:
     zwiftpower_password: str = ""
 
     # --- polling -------------------------------------------------------------
-    poll_interval_minutes: int = 30
+    poll_interval_minutes: int = 60
     """Only used in messages; the cron in poll.yml is what actually schedules."""
     request_delay_s: float = 2.0
     """Pause between ZwiftPower requests. It is a free service with no published

@@ -29,7 +29,7 @@ No hardware, nothing to keep switched on — four free services:
 
 ```
 GitHub Actions    zracing poll: detect, card, re-check, patch
-Supabase          pg_cron starts that poll every 30 minutes (db/timer.sql)
+Supabase          pg_cron starts that poll every hour (db/timer.sql)
 Discord webhook   how cards get posted and later patched in place
 Vercel            api/interactions.py: the slash commands
                   api/image.py: the card images, drawn on request
@@ -114,7 +114,7 @@ changing a command's definition in `src/zracing/discord_app.py`.
 ### 6. Link everyone
 
 Each member runs `/link <zwift-id>` in Discord, or someone with Manage Server
-links them with `/link <zwift-id> member:@them`. The poll runs every 30 minutes, at :07 and :37, started by a timer in
+links them with `/link <zwift-id> member:@them`. The poll runs every hour, at :07, started by a timer in
 Supabase (`db/timer.sql` — it needs a GitHub token stored in Supabase's vault;
 the file says how). To watch one straight away, run **Actions →
 poll → Run workflow** and read the log.
@@ -126,18 +126,19 @@ workflow) rather than editing the schedule.
 
 - **The timer lives in Supabase, not GitHub.** GitHub's own schedule skipped
   hours of slots on this repository, so a pg_cron job starts the poll at :07
-  and :37 through the GitHub API instead. GitHub's schedule stays as a 3-hourly
-  safety net. A card up to ~35 minutes after ZwiftPower publishes the result is
-  the normal worst case. If cards stop, check `net._http_response` in Supabase
+  through the GitHub API instead. GitHub's schedule stays as a 3-hourly safety
+  net. A card up to ~65 minutes after ZwiftPower publishes the result is the
+  normal worst case. If cards stop, check `net._http_response` in Supabase
   for the last status codes (204 is good; 401 means the token expired).
 - **Scheduled workflows switch themselves off after 60 days without a push.**
   Silent, and the failure most likely to bite months from now. Push something,
   or re-enable it in the Actions tab.
-- **Minutes.** Every run is billed rounded up to a whole minute. At 30 minutes
-  that is ~1,440 a month, inside the 2,000 free on a private repo; at 20 it
-  would be ~2,160, and the overrun is silent: the poller just stops. If a run
-  ever creeps past 60 seconds it bills 2 minutes and the month no longer fits —
-  check the duration in the Actions tab after adding members.
+- **Minutes.** Every run is billed rounded up to a whole minute. Hourly, plus
+  the 3-hourly safety net, is ~960 a month, well inside the 2,000 free on a
+  private repo; every 30 minutes came close, and the overrun is silent: the
+  poller just stops. A run that creeps past 60 seconds bills 2 minutes, so check
+  the duration in the Actions tab after adding members. Anything that retries
+  with backoff inside a poll (a refused ZwiftPower page) costs minutes too.
 - **`/recheck` is asynchronous.** Discord allows three seconds per command, so it
   flags the result and the next cycle does the fetch. It says so.
 - **A cycle that errors does not fail the workflow run.** Errors go to the alerts

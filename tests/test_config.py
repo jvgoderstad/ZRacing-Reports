@@ -27,7 +27,7 @@ def test_each_field_reads_its_own_variable(monkeypatch):
 
 def test_blank_variables_keep_the_default(monkeypatch):
     monkeypatch.setenv("POLL_INTERVAL_MINUTES", "")
-    assert Config.from_env().poll_interval_minutes == 30
+    assert Config.from_env().poll_interval_minutes == 60
 
 
 def test_missing_names_what_is_unset():

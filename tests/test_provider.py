@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from zracing.config import Config
 from zracing.models import Member
 from zracing.providers.zwiftpower import ZwiftPowerProvider
 
@@ -164,3 +165,18 @@ def test_the_field_comes_from_the_cached_result(config):
     field = provider.fetch_field("4488123", None)
     assert recorder.result_calls == [4488123]
     assert [(p.zwift_id, p.peak_20m) for p in field] == [(1001, 270), (3003, 320)]
+
+
+def test_a_refused_signup_list_is_tried_once_without_backoff():
+    """ZwiftPower answers 403 for a list it has not opened yet, for hours."""
+    calls, sleeps = [], []
+
+    def refuse(event_id):
+        calls.append(event_id)
+        raise RuntimeError("403 Forbidden")
+
+    provider = ZwiftPowerProvider(Config(request_delay_s=0), signups_fetcher=refuse,
+                                  sleep=sleeps.append)
+    assert provider.fetch_signups("5774445") is None
+    assert calls == [5774445] and sleeps == []
+    assert provider.healthy
