@@ -162,7 +162,9 @@ class ZwiftPowerProvider:
     def fetch_signups(self, event_id: str) -> list[Signup] | None:
         """Everyone signed up for one event: one request. None when it failed."""
         try:
-            payload = self._request(partial(self._signups_fetcher, int(event_id)))
+            # Once, no backoff: a list ZwiftPower has not opened yet answers
+            # 403 for hours, and four tries with a login each cost a minute.
+            payload = self._request(partial(self._signups_fetcher, int(event_id)), optional=True)
         except (ProviderError, ValueError) as exc:
             log.warning("signups fetch failed for event %s: %s", event_id, exc)
             return None
@@ -195,19 +197,24 @@ class ZwiftPowerProvider:
         self._cache[str(race_id)] = entry
         return entry
 
-    def _request(self, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-        """One request, sequentially, with a pause in front and backoff behind."""
+    def _request(self, call: Callable[[], dict[str, Any]],
+                 optional: bool = False) -> dict[str, Any]:
+        """One request, sequentially, with a pause in front and backoff behind.
+        An `optional` one is tried once and its failure says nothing about
+        ZwiftPower's health."""
         gap = self._config.request_delay_s - (time.monotonic() - self._last_request_at)
         if gap > 0:
             self._sleep(gap)
 
         delay = self._config.request_delay_s
         last_error: Exception | None = None
-        for attempt in range(4):
+        for attempt in range(1 if optional else 4):
             try:
                 payload = call()
             except Exception as exc:  # zpdatafetch raises its own hierarchy
                 last_error = exc
+                if optional:
+                    break
                 self._consecutive_failures += 1
                 delay = min(delay * 2 or 2.0, self._config.max_backoff_s)
                 log.info("zwiftpower request failed (attempt %d), backing off %.0fs: %s",
@@ -265,13 +272,14 @@ def _reset_session() -> None:
     _session = None
 
 
-def _fetch_json(url: str) -> dict[str, Any]:
+def _fetch_json(url: str, reset_on_error: bool = True) -> dict[str, Any]:
     try:
         text = _zp().fetch_json(url)
     except Exception:
         # Expired cookies and failed logins look the same from here; a fresh
         # session on the provider's retry costs one login and fixes the first.
-        _reset_session()
+        if reset_on_error:
+            _reset_session()
         raise
     payload = json.loads(text) if text else {}
     return payload if isinstance(payload, dict) else {"data": payload}
@@ -306,7 +314,9 @@ def _fetch_upcoming() -> dict[str, Any]:
 
 
 def _fetch_signups(event_id: int) -> dict[str, Any]:
-    return _fetch_json(f"https://zwiftpower.com/cache3/results/{event_id}_signups.json")
+    # A 403 here is a list not opened yet, not an expired login: keep the session.
+    return _fetch_json(f"https://zwiftpower.com/cache3/results/{event_id}_signups.json",
+                       reset_on_error=False)
 
 
 def _fetch_primes(race_id: int, category: str) -> dict[str, Any]:

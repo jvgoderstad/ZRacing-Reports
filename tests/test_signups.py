@@ -325,3 +325,17 @@ async def test_the_preview_is_an_image_drawn_from_the_stored_sign_ups(config, me
     assert render("preview", {"event": "900"}, store)[:4] == b"\x89PNG"
     with pytest.raises(NotFound):
         render("preview", {"event": "nope"}, store)
+
+
+async def test_a_refused_list_is_left_alone_for_hours(config, members):
+    class Refusing(Provider):
+        def fetch_signups(self, event_id):
+            self.signup_calls.append(event_id)
+            return None
+
+    store = MemoryStore(members=members)
+    provider = Refusing([event()], {})
+    poller = Poller(provider, store, Publisher(), config)
+    await poller.run_cycle()
+    await poller.run_cycle()
+    assert provider.signup_calls == ["900"]

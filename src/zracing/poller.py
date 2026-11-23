@@ -58,6 +58,8 @@ HEARTBEAT_KEY = "heartbeat"
 FOLLOW_KEY = "zwift_follows"
 FOLLOW_RETRY = timedelta(hours=24)
 SIGNUPS_KEPT = timedelta(days=1)
+SIGNUPS_RETRY = timedelta(hours=6)
+"""How long a race whose sign-up list ZwiftPower refused is left alone."""
 """When the last cycle ran and what it did: what /status reads."""
 POPULATION_MAX_AGE = timedelta(hours=12)
 """Rebuild the population at least this often, so the window keeps sliding."""
@@ -767,10 +769,14 @@ class Poller:
             known = {event_id: entry for event_id, entry in (state.get("events") or {}).items()
                      if datetime.fromisoformat(entry["start"]) > now - SIGNUPS_KEPT}
             keys = series(await asyncio.to_thread(self.store.all_results), now)
-            for event in candidates(events, keys, known, now, window + timedelta(hours=1)):
+            refused = {event_id: at for event_id, at in (state.get("refused") or {}).items()
+                       if now - datetime.fromisoformat(at) < SIGNUPS_RETRY}
+            open_events = [e for e in events if e.event_id not in refused]
+            for event in candidates(open_events, keys, known, now, window + timedelta(hours=1)):
                 entry = known.get(event.event_id)
                 signups = await asyncio.to_thread(self.provider.fetch_signups, event.event_id)
                 if signups is None:
+                    refused[event.event_id] = now.isoformat()
                     continue
                 found = riders(signups, members)
                 ids = sorted(r.member.zwift_id for r in found)
@@ -797,12 +803,13 @@ class Poller:
                         # The image is drawn from the stored state: store it before
                         # anyone asks for it.
                         await asyncio.to_thread(self.store.set_state, SIGNUPS_KEY,
-                                                {"events": known})
+                                                {"events": known, "refused": refused})
                         entry["preview"] = await self._post_or_edit(entry["preview"], card)
                 elif entry["nudge"] is None or changed:
                     entry["nudge"] = await self._post_or_edit(entry["nudge"],
                                                               nudge_card(event, found))
-            await asyncio.to_thread(self.store.set_state, SIGNUPS_KEY, {"events": known})
+            await asyncio.to_thread(self.store.set_state, SIGNUPS_KEY,
+                                    {"events": known, "refused": refused})
         except Exception:
             log.exception("sign-up posts failed")
 
