@@ -87,7 +87,7 @@ def test_the_nudge_names_who_is_in_and_links_to_zwift(members):
 
 def test_the_preview_shows_the_field_and_the_route_segments(members):
     me = Signup(1001, "C", wkg_20m=2.5)
-    card = preview_card(event(hours=5), riders([me], members), field(me),
+    card = preview_card(event(hours=0.5), riders([me], members), field(me),
                         [SegmentBest("KOM", "The Hill KOM", 61.2, "sondre")])
     text = card.as_text()
     assert "jorgen** · Cat C · 13 riders" in text and "The Hill KOM" in text
@@ -211,7 +211,7 @@ async def test_a_sign_up_is_nudged_once_and_edited_when_someone_joins(config, me
 
 async def test_the_preview_goes_out_inside_the_window_and_skips_the_nudge(config, members):
     store = MemoryStore(members=members)
-    provider = Provider([event(hours=5)], {"900": field(Signup(1001, "C", wkg_20m=2.5))})
+    provider = Provider([event(hours=0.5)], {"900": field(Signup(1001, "C", wkg_20m=2.5))})
     publisher = Publisher()
     await Poller(provider, store, publisher, config).run_cycle()
     assert [c.title for c in publisher.posted] == ["🔜 ZRL Race 5"]
@@ -311,7 +311,7 @@ async def test_the_preview_is_an_image_drawn_from_the_stored_sign_ups(config, me
     config = swap(config, public_url="https://example.vercel.app")
     store = MemoryStore(members=members)
     me, mate = Signup(1001, "C", wkg_20m=2.5), Signup(1002, "D", wkg_20m=2.2)
-    provider = Provider([event(hours=5, title=ZRL.format(5))], {"900": field(me, mate)})
+    provider = Provider([event(hours=0.5, title=ZRL.format(5))], {"900": field(me, mate)})
     publisher = Publisher()
     await Poller(provider, store, publisher, config).run_cycle()
 
