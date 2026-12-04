@@ -58,8 +58,9 @@ HEARTBEAT_KEY = "heartbeat"
 FOLLOW_KEY = "zwift_follows"
 FOLLOW_RETRY = timedelta(hours=24)
 SIGNUPS_KEPT = timedelta(days=1)
-SIGNUPS_RETRY = timedelta(hours=6)
-"""How long a race whose sign-up list ZwiftPower refused is left alone."""
+SIGNUPS_RETRY = timedelta(hours=2)
+"""How long a race whose sign-up list ZwiftPower refused is left alone: short
+enough to ask again before its preview, an hour before the start."""
 """When the last cycle ran and what it did: what /status reads."""
 POPULATION_MAX_AGE = timedelta(hours=12)
 """Rebuild the population at least this often, so the window keeps sliding."""

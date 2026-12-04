@@ -216,20 +216,20 @@ result against everything stored when marking PBs.
 - **"Who's in?"** as soon as a member signs up for a race (in Zwift or the
   Companion app): who's riding, when (in each reader's own time zone), the
   route, and a link to sign up. Edited as more members join.
-- **A race preview** 6 hours before the start (`PREVIEW_HOURS`, 0 turns both
+- **A race preview** in the last hour before the start (`PREVIEW_HOURS`, 0 turns both
   off), an image like the other cards: for each members' category, everyone
   signed up as a dot on a 20-minute W/kg line (ZwiftPower's 90-day best), with
   the median and top-10 average, and each member's rank in it; then the group's
   best times on the route's KOMs and sprints, from earlier races on it. The
   start time stays text above the image, in each reader's own time zone. A race first seen
-  inside those 6 hours gets the preview only.
+  inside that hour gets the preview only.
 
   ZwiftPower lists some 500 races over the next three days, too many to read
   every sign-up list each poll. The bot reads the lists of races in a series a
   member raced in the last 60 days (ZRL, a league, a weekly race: the same
   title with other numbers), up to 15 per poll. A series with only a few races
   in the list is read days ahead; one that runs every hour (a tour stage) only
-  within 7 hours of each start, so it gets a preview but rarely a nudge. A
+  within 2 hours of each start, so it gets a preview but rarely a nudge. A
   one-off race in no such series goes unseen. `zracing doctor` lists the races it would
   read.
 
