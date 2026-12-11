@@ -180,3 +180,12 @@ def test_a_refused_signup_list_is_tried_once_without_backoff():
     assert provider.fetch_signups("5774445") is None
     assert calls == [5774445] and sleeps == []
     assert provider.healthy
+
+
+def test_the_login_starts_from_zwiftpowers_own_login_link():
+    """Since its 10 Dec 2026 maintenance the old ucp.php start lands logged out."""
+    from zracing.providers.zwiftpower import login_link
+
+    page = '<a href="/app.php/user/oauth/login/oauthzpsso?sid=c8b5&amp;x=1">Login</a>'
+    assert login_link(page) == "https://zwiftpower.com/app.php/user/oauth/login/oauthzpsso?sid=c8b5&x=1"
+    assert login_link("") == "https://zwiftpower.com/app.php/user/oauth/login/oauthzpsso"

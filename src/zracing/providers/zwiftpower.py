@@ -11,8 +11,10 @@ ZwiftPower publishes no rate limits. That is not permission.
 
 from __future__ import annotations
 
+import html
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -248,6 +250,21 @@ class ZwiftPowerProvider:
 
 _session: Any = None
 
+HOME = "https://zwiftpower.com/"
+LOGIN_PATH = "/app.php/user/oauth/login/oauthzpsso"
+"""Where ZwiftPower's own Login link starts the Zwift sign-in since its
+maintenance of 10 Dec 2026. zpdatafetch still starts at the old
+`ucp.php?mode=login&login=external&oauth_service=oauthzpsso`, which now
+signs in to Zwift and then lands back on the login page, logged out."""
+
+
+def login_link(page: str) -> str:
+    """The Login link on ZwiftPower's home page, or the known path when the
+    page has none (an absolute URL either way)."""
+    found = re.search(r'href="(/app\.php/user/oauth/login/[^"]+)"', page)
+    path = html.unescape(found.group(1)) if found else LOGIN_PATH
+    return HOME.rstrip("/") + path
+
 
 def _zp() -> Any:
     """The process's logged-in ZwiftPower session, created on first use."""
@@ -256,6 +273,12 @@ def _zp() -> Any:
         from zpdatafetch import ZP
 
         session = ZP()
+        session.init_client()
+        try:
+            home = session._client.get(HOME).text
+        except Exception:  # the home page is only a hint; the path is known
+            home = ""
+        session.login_url(login_link(home))
         session.login()
         _session = session
     return _session

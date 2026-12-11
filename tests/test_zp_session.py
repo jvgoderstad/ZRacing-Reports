@@ -26,6 +26,15 @@ class FakeZP:
         self.fail_next = False
         FakeZP.instances.append(self)
 
+    def init_client(self):
+        home = '<a href="/app.php/user/oauth/login/oauthzpsso?sid=1">Login</a>'
+        self._client = types.SimpleNamespace(get=lambda url: types.SimpleNamespace(text=home))
+
+    def login_url(self, url=None):
+        if url:
+            self.login_from = url
+        return getattr(self, "login_from", "")
+
     def login(self):
         self.logged_in = True
 
@@ -80,3 +89,9 @@ def test_a_failed_request_logs_in_afresh_next_time():
 
     zwiftpower._fetch_profile(1001)
     assert len(FakeZP.instances) == 2 and FakeZP.instances[1].logged_in
+
+
+def test_the_login_starts_from_the_home_pages_login_link():
+    zwiftpower._fetch_json("https://zwiftpower.com/x.json")
+    assert FakeZP.instances[-1].login_from == (
+        "https://zwiftpower.com/app.php/user/oauth/login/oauthzpsso?sid=1")
