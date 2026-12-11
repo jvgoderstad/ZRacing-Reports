@@ -272,6 +272,7 @@ def _zwiftpower(config: Config, zwift_id: int | None, report: Report,
         payload = _fetch_profile(zwift_id)
     except Exception as exc:
         report.add(FAIL, f"login or fetch failed: {type(exc).__name__}: {_short(exc)}")
+        _login_trace(report, zwift_id)
         return
     rows = payload.get("data") or []
     if not rows:
@@ -421,6 +422,56 @@ def _zwift_view(config: Config, report: Report, event_ids: list[str]) -> None:
                 report.add("", f"  zwift {event_id}: {counts} subgroups={subgroups}"[:700])
     except Exception as exc:
         report.add(WARN, f"zwift event view: {_short(exc)}")
+
+
+PAGE_MESSAGES = (r'class="error"[^>]*>(.*?)<', r"<h2[^>]*>(.*?)</h2>",
+                 r'class="message-content"[^>]*>(.*?)<', r'id="message"[^>]*>(.*?)</div>')
+"""Where phpBB puts what went wrong on a page."""
+
+
+def _login_trace(report: Report, zwift_id: int) -> None:
+    """Why a ZwiftPower login failed: each hop of the login, by host and path
+    only (codes and tokens stay out of the log), where it ended up, what that
+    page says, and whether the session can read a profile regardless."""
+    import re
+
+    try:
+        from zpdatafetch import ZP
+
+        zp = ZP()
+        try:
+            zp.login()
+        except Exception as exc:
+            report.add("", f"  login: {type(exc).__name__}")
+        response = getattr(zp, "login_response", None)
+        client = getattr(zp, "_client", None)
+        if response is not None:
+            hops = [*getattr(response, "history", []), response]
+            for hop in hops:
+                url = hop.url
+                report.add("", f"  hop {hop.status_code} {url.host}{url.path}")
+            text = response.text or ""
+            title = re.search(r"<title>(.*?)</title>", text, re.S | re.I)
+            shown = title.group(1).strip() if title else "-"
+            report.add("", f"  final page title: {shown[:120]}")
+            for pattern in PAGE_MESSAGES:
+                for found in re.findall(pattern, text, re.S | re.I)[:3]:
+                    words = " ".join(re.sub(r"<[^>]+>", " ", found).split())
+                    report.add("", f"  page says: {words[:160]}")
+            report.add("", f"  login form on final page: {'yes' if '<form' in text else 'no'}")
+        if client is not None:
+            names = sorted(client.cookies.keys())
+            user = next((client.cookies.get(n) for n in names if n.endswith("_u")), None)
+            who = "anonymous (1)" if user in (None, "1") else "set"
+            report.add("", f"  cookies: {', '.join(names)[:200]}; phpBB user id {who}")
+            from zpdatafetch import Cyclist
+
+            got = client.get(f"{Cyclist._url}{zwift_id}{Cyclist._url_end}")
+            kind = "json" if got.text[:1] in "{[" else "not json"
+            report.add("", f"  profile fetch anyway: {got.status_code}, {kind}, "
+                           f"{len(got.text)} bytes")
+    except Exception as exc:
+        report.add(WARN, f"login trace failed: {type(exc).__name__}: {_short(exc)}")
 
 
 ROUTE_HINTS = ("route", "world", "map", "course", "laps", "distance", "rt", "f_t", "title")
