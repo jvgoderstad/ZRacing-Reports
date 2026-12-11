@@ -438,7 +438,12 @@ def _login_trace(report: Report, zwift_id: int) -> None:
     try:
         from zpdatafetch import ZP
 
+        from zracing.providers.zwiftpower import HOME, login_link
+
         zp = ZP()
+        zp.init_client()
+        zp.login_url(login_link(zp._client.get(HOME).text))
+        report.add("", f"  login starts at {zp.login_url().split('?')[0]}")
         try:
             zp.login()
         except Exception as exc:
