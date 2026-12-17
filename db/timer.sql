@@ -59,3 +59,10 @@ revoke all on function private.dispatch_poll() from public, anon, authenticated;
 -- Hourly, not every 30 minutes: Actions minutes on a private repo are 2,000 a
 -- month, and half-hourly runs came close.
 select cron.schedule('zracing-poll', '7 * * * *', 'select private.dispatch_poll()');
+
+-- Keeping the slash commands warm. Discord gives a command three seconds; a
+-- cold Vercel function spends most of that starting up. A GET every five
+-- minutes keeps an instance (and its database connection) ready. Free: a few
+-- hundred small requests a day.
+select cron.schedule('zracing-warm', '*/5 * * * *',
+  $$select net.http_get('https://z-racing-reports.vercel.app/api/interactions')$$);

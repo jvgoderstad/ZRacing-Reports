@@ -139,6 +139,12 @@ workflow) rather than editing the schedule.
   poller just stops. A run that creeps past 60 seconds bills 2 minutes, so check
   the duration in the Actions tab after adding members. Anything that retries
   with backoff inside a poll (a refused ZwiftPower page) costs minutes too.
+- **Commands must answer within three seconds**, or Discord says "The
+  application did not respond". The Vercel functions run in Stockholm (`arn1`
+  in vercel.json), next to the Supabase database, so each query takes
+  milliseconds, not the ~0.4 s each from the US default; and a pg_cron job
+  (`zracing-warm`, db/timer.sql) pings the endpoint every five minutes so a
+  command rarely meets a cold start.
 - **`/recheck` is asynchronous.** Discord allows three seconds per command, so it
   flags the result and the next cycle does the fetch. It says so.
 - **A cycle that errors does not fail the workflow run.** Errors go to the alerts

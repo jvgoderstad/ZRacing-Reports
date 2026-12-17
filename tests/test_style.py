@@ -128,3 +128,22 @@ def test_members_are_ranked_in_their_own_category():
     # Too few in the category: ranked against the whole race instead.
     pop = build([mine, *cs[:2], *a_field], [1001])
     assert pop.ranks(1001).wkg["peak_20m"] < 15
+
+
+def test_each_best_carries_the_date_it_was_set():
+    from datetime import UTC, datetime
+
+    from zracing.bot.views import style_text
+
+    me = Member(1, 1001, "jorgen")
+    early, late = datetime(2026, 11, 2, tzinfo=UTC), datetime(2026, 12, 14, tzinfo=UTC)
+    history = [rider(me, FLAT, race_id="1", started_at=early),
+               rider(me, tuple(w * 1.05 for w in FLAT[:5]) + FLAT[5:], race_id="2",
+                     started_at=late)]
+    pop = population([(me, FLAT, 75.0)])
+    data = style(me, [me], history, pop)
+    when = {d.name: d.when for d in data.durations}
+    assert when["peak_5s"] == late and when["peak_20m"] == early
+    text = style_text(data)
+    assert "W, 14 Dec)" in text or "W, 2 Nov)" in text
+    assert "own category" in text and "racers across" not in text

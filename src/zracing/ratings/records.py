@@ -170,14 +170,22 @@ def race_wkg(result: RaceResult) -> float | None:
     return None
 
 
-def best_wkg(results: Iterable[RaceResult], name: str) -> tuple[float, int] | None:
+def best_effort(results: Iterable[RaceResult],
+                name: str) -> tuple[float, int, RaceResult] | None:
     """Best W/kg for one power duration (a RaceResult field), with the watts
-    behind it. Weight comes from the same race; power anomalies never count."""
+    behind it and the race it came from. Weight comes from the same race;
+    power anomalies never count."""
     best = None
     for result in results:
         watts = getattr(result, name)
         if watts and result.weight_kg and power_counts(result):
             wkg = watts / result.weight_kg
             if best is None or wkg > best[0]:
-                best = (wkg, watts)
+                best = (wkg, watts, result)
     return best
+
+
+def best_wkg(results: Iterable[RaceResult], name: str) -> tuple[float, int] | None:
+    """`best_effort` without the race."""
+    best = best_effort(results, name)
+    return best[:2] if best else None

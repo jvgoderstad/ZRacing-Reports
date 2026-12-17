@@ -204,13 +204,16 @@ def style_text(data: Style) -> str:
     if not data.ranked:
         return f"**{name}** — {data.blurb}"
     best, worst = data.strongest, data.weakest
+
+    def effort(d) -> str:
+        when = f", {d.when:%-d %b}" if d.when else ""
+        return f"{d.label} {d.wkg:.1f} W/kg ({d.watts} W{when})"
+
     lines = [f"**{name}** — {data.label}", data.blurb,
-             f"Strongest: {best.label} {best.wkg:.1f} W/kg, top {best.top}% "
-             f"(#{best.rank} of {best.of} here)",
-             f"Weakest: {worst.label} {worst.wkg:.1f} W/kg, top {worst.top}% "
-             f"(#{worst.rank} of {worst.of} here)",
-             f"Ranked against the whole field in {data.races} races "
-             f"({data.population:,} racers across the members' races)."]
+             f"Strongest: {effort(best)}, top {best.top}% (#{best.rank} of {best.of} here)",
+             f"Weakest: {effort(worst)}, top {worst.top}% (#{worst.rank} of {worst.of} here)",
+             f"Each of {data.races} races ranks them among their own category in it; "
+             f"the ranks are averaged."]
     return "\n".join(lines)
 
 

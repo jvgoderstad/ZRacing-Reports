@@ -80,6 +80,15 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 - Vercel requires this name
 
     def do_GET(self) -> None:  # noqa: N802
         config = Config.from_env()
+        if not config.missing(*REQUIRED):
+            # Supabase pings this every few minutes (db/timer.sql): building the
+            # handlers here keeps a warm instance ready, so a slash command
+            # answers inside Discord's three seconds instead of paying a cold
+            # start and a fresh database connection first.
+            try:
+                _handlers(config)
+            except Exception:  # a warm-up that fails changes nothing for the GET
+                pass
         public_key, problem = public_key_status(config.discord_public_key)
         self._send(
             200,

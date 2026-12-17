@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "regions": [
+    "arn1"
+  ],
   "functions": {
     "api/interactions.py": {
       "includeFiles": "src/**",
