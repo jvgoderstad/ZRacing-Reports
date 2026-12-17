@@ -1134,8 +1134,8 @@ STYLE_COLOURS = {"Sprinter": ACCENT, "Puncheur": GOOD, "Pursuiter": GOLD, "Climb
 def style_card(data: Style, days: int = 90) -> bytes:
     """Where a rider's power curve ranks against the race field, and the style that names."""
     c = Canvas()
-    against = (f"Ranked against the field in {data.races} race{'s' if data.races != 1 else ''}"
-               if data.ranked else "Power profile")
+    races = f"{data.races} race{'s' if data.races != 1 else ''}"
+    against = f"Ranked in their category in {races}" if data.ranked else "Power profile"
     _header(c, data.member.display_name, f"{against} · {_span(days)}",
             "zRacing Reports · rider style")
     colour = STYLE_COLOURS[data.label]
@@ -1164,8 +1164,10 @@ def style_card(data: Style, days: int = 90) -> bytes:
         c.text(PAD + INNER / 2, c.y + h - 36,
                "Edge = first in the field · inner ring = last", 19, fill=MUTED, anchor="ma")
         c.y += h + GAP
-    _footer(c, f"{basis(days)} · {data.population:,} racers in the members' races"
-            if data.population else basis(days), "zRacing Reports")
+    # Not "against N racers": each race ranks the rider among their own category
+    # in it, a few dozen riders, and the ranks are averaged over their races.
+    _footer(c, "Ranked race by race within their own category, then averaged"
+            if data.ranked else basis(days), "zRacing Reports")
     return c.png()
 
 
@@ -1223,16 +1225,18 @@ def _radar_panel(c: Canvas, data: Style) -> None:
 
 def _style_bars(c: Canvas, durations: Sequence[Duration]) -> None:
     """Each duration's average percentile in the race field, as a bar from 0 to 100."""
-    row_h = 58
+    row_h = 72
     h = 74 + row_h * len(durations) + 6
     c.panel(PAD, c.y, INNER, h)
-    c.label(PAD + 24, c.y + 22, "Rank in the race field · average percentile")
+    c.label(PAD + 24, c.y + 22, "Best effort · rank in category · average percentile")
     x0, length = PAD + 380, 250
     for i, d in enumerate(durations):
         y = c.y + 74 + i * row_h
         c.text(PAD + 24, y + 4, d.label, 24, "semibold", fill=MUTED)
         c.text(PAD + 110, y + 2, f"{d.wkg:.1f}", 26, "bold")
-        c.text(PAD + 172, y + 6, f"W/kg · {d.watts} W", 19, fill=MUTED)
+        c.text(PAD + 172, y + 6, "W/kg", 19, fill=MUTED)
+        c.text(PAD + 110, y + 36, " · ".join(b for b in (f"{d.watts} W", _when(d.when, "%-d %b"))
+                                             if b != "—"), 19, fill=MUTED)
         pct = d.pct or 0
         colour = GOOD if pct >= 50 else ACCENT
         c.draw.rounded_rectangle((x0, y + 8, x0 + length, y + 26), radius=6, fill=GRID)

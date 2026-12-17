@@ -20,10 +20,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from zracing.models import Member, StoredResult
 from zracing.ratings.population import Population
-from zracing.ratings.records import CURVE, best_wkg, counts
+from zracing.ratings.records import CURVE, best_effort, counts
 
 STANDOUT = 5.0
 """Percentile points the best rank must clear the average by to stand out."""
@@ -63,6 +64,8 @@ class Duration:
     pct_watts: float | None = None
     group_pct: float | None = None
     """The members' average percentile at this duration."""
+    when: datetime | None = None
+    """When the best was set: the race's start."""
 
     @property
     def top(self) -> int:
@@ -104,12 +107,12 @@ class Style:
         return min(self.durations, key=lambda d: d.pct or 0, default=None)
 
 
-def _bests(results: list) -> dict[str, tuple[float, int]]:
+def _bests(results: list) -> dict[str, tuple[float, int, datetime | None]]:
     out = {}
     for name, _, _ in CURVE:
-        best = best_wkg(results, name)
+        best = best_effort(results, name)
         if best:
-            out[name] = best
+            out[name] = (best[0], best[1], best[2].started_at)
     return out
 
 
@@ -157,10 +160,10 @@ def style(member: Member, members: Iterable[Member], history: Iterable[StoredRes
         if name not in own:
             continue
         values = [c[name][0] for c in curves.values() if name in c]
-        wkg, watts = own[name]
+        wkg, watts, when = own[name]
         group = sum(values) / len(values)
         d = Duration(name, label, wkg, watts, group, 1 + sum(v > wkg for v in values),
-                     len(values))
+                     len(values), when=when)
         if ranks:
             d.pct = ranks.wkg.get(name)
             d.pct_watts = ranks.watts.get(name)
